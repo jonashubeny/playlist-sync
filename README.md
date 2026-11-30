@@ -6,7 +6,7 @@ album, rok, žánr, číslo stopy a cover alba.
 Spotify slouží jen jako seznam písniček. Samotné mp3 se stahuje z YouTube
 přes `yt-dlp` a tagy se dohledávají na Deezeru, záložně na iTunes.
 
-Program je napsaný v C++ (`playlist-sync.cpp`), takže ho na každém zařízení
+Program je napsaný v C++ (složka `src/`), takže ho na každém zařízení
 nejdřív zkompiluješ.
 
 ## Instalace
@@ -61,8 +61,7 @@ cmake -B build             # jednou: připraví složku build/
 cmake --build build        # zkompiluje
 ```
 
-Výsledek je spustitelný soubor `./playlist-sync` v kořeni projektu, vedle
-`playlist-sync.cpp`. Složka `build/` obsahuje jen mezivýsledky kompilace a
+Výsledek je spustitelný soubor `./playlist-sync` v kořeni projektu. Složka `build/` obsahuje jen mezivýsledky kompilace a
 `build/` i `playlist-sync` jsou v `.gitignore`.
 
 Po každé změně kódu nebo `git pull` stačí znovu `cmake --build build`. Když se
@@ -212,16 +211,26 @@ Seznam je v `preskocit.txt` vedle programu, jeden název souboru nebo vzor na
 
 ## Práce na kódu
 
-Celý klient je v jednom souboru `playlist-sync.cpp`, rozdělený komentáři
-`// ---------- … ----------` na části: cesty a nápověda, práce s textem
-a Unicode, JSON a soubory, spouštění programů, HTTP, Spotify, hledání tagů,
-zápis tagů, seznam přeskakovaných, přepínače a hlavní program (`hlavni`
-a `main` na konci).
+Klient je ve složce `src/`, každá část má svůj `.hpp` (rozhraní) a `.cpp`:
+
+| Soubor | Co v něm je |
+|---|---|
+| `main.cpp` | config, běh stahování (`stahujZPlaylistu`) a tagování (`jenTaguj`), `main` |
+| `prepinace` | přepínače (`getopt_long`) a nápověda |
+| `spotify` | načtení playlistů z embed stránky Spotify |
+| `youtube` | stažení mp3 přes `yt-dlp` |
+| `pisnicka` | `Pisnicka`, `jmenoSouboru`, čtení a zápis `playlist.json` |
+| `metadata` | hledání na Deezeru a iTunes, skóre shody (`Hledac`) |
+| `tagy` | zápis tagů přes TagLib a tagování souborů (`Tagovac`) |
+| `preskakovane` | seznam přeskakovaných (`preskocit.txt`) |
+| `http` | HTTP klient nad libcurl |
+| `proces` | spouštění programů bez shellu |
+| `soubory`, `text`, `json.hpp`, `vypis.hpp` | soubory a cesty, Unicode, bezpečné čtení JSON, výpisy |
 
 Běžný postup:
 
 ```bash
-# uprav playlist-sync.cpp
+# uprav soubory v src/
 cmake --build build        # zkompiluj, varování (-Wall -Wextra) ber vážně
 ./playlist-sync -n         # vyzkoušej bez zápisu
 ./playlist-sync -n -s faded   # vyzkoušej tagování jedné písničky
@@ -245,10 +254,10 @@ Na co dát pozor:
   stažená. Jakákoli změna (i jiné ořezání mezer) způsobí, že se na všech
   zařízeních začnou stahovat znovu písničky, které už tam jsou.
 - Chyba jedné písničky nesmí shodit celý běh: vypsat a pokračovat
-  (viz `otagujBezpecne`).
+  (viz `Tagovac::otaguj`).
 - Spotify data se čtou z embed stránky (`open.spotify.com/embed/...`, blok
   `__NEXT_DATA__`). Když Spotify stránku změní, program skončí hláškou „nejsou
-  data playlistu“ a je potřeba upravit `nactiSkladby`.
+  data playlistu“ a je potřeba upravit `src/spotify.cpp`.
 - Identifikátory, výpisy i komentáře česky. Komentáře bez diakritiky, texty
   pro uživatele s diakritikou.
 
@@ -256,7 +265,7 @@ Na co dát pozor:
 
 | Soubor | Co v něm je |
 |---|---|
-| `playlist-sync.cpp` | celý program |
+| `src/` | zdrojáky programu |
 | `CMakeLists.txt` | jak program zkompilovat |
 | `playlist-sync` | zkompilovaný program (není v gitu) |
 | `config.json` | nastavení (není v gitu), vzor v `config-example.json` |
