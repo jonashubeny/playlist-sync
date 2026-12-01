@@ -7,14 +7,15 @@ věci pro práci na kódu.
 
 ## Struktura
 
-- Klient je v `src/` (C++20, vše v `namespace ps`), každý modul má `.hpp`
-  s rozhraním a `.cpp`, pomocné věci v anonymním namespace. Moduly:
-  `main` (config, `stahujZPlaylistu`, `jenTaguj`, `main`), `prepinace`
-  (`getopt_long`, nápověda), `spotify`, `youtube`, `pisnicka`, `metadata`
-  (`Hledac`: Deezer/iTunes + skóre), `tagy` (`Tagovac` + TagLib),
-  `preskakovane`, `http` (třída `Http` nad libcurl), `proces`, `soubory`,
-  `text`, header-only `json.hpp` a `vypis.hpp`. Nový `.cpp` přidat do
-  `add_executable` v `CMakeLists.txt`. Sestavení `cmake -B build &&
+- Klient je jeden soubor `src/main.cpp` (C++20, vše v `namespace ps`), bez
+  vlastních hlaviček. Je rozdělený na části `// ========== jmeno ==========`
+  v pořadí závislostí (část používá jen to, co je nad ní, dopředné deklarace
+  nejsou): `vypis`, `json`, `text`, `proces`, `soubory`, `http`, `pisnicka`,
+  `preskakovane`, `spotify`, `youtube`, `metadata` (`Hledac`: Deezer/iTunes
+  + skóre), `tagy` (`Tagovac` + TagLib), `prepinace` (`getopt_long`,
+  nápověda), `main` (config, `stahujZPlaylistu`, `jenTaguj`, `main`).
+  Pomocné věci každé části v jejím anonymním namespace. Všechny `#include`
+  jsou nahoře v souboru. Sestavení `cmake -B build &&
   cmake --build build` (s `-Wall -Wextra -Wpedantic -Wconversion`, musí
   projít bez varování), binárka `./playlist-sync` vznikne v kořeni projektu
   (`RUNTIME_OUTPUT_DIRECTORY` v `CMakeLists.txt`). Bez přepínačů = stahování
@@ -25,7 +26,8 @@ věci pro práci na kódu.
   porovnání. C++ verze se proti ní ověřila: stejné `playlist.json` (bajtově),
   stejné názvy souborů, stejné výpisy a hodnoty tagů. Při přepisu do `src/`
   se stejně ověřilo i proti původnímu jednosouborovému `playlist-sync.cpp`
-  (je v gitu, commit `86058ab`). Až uživatel schválí smazání Node verze,
+  (je v gitu, commit `86058ab`). Rozdělení do modulů je v commitu `0e3d6f6`,
+  pak se zase sloučilo do `src/main.cpp`. Až uživatel schválí smazání Node verze,
   smazat i `package.json`, `package-lock.json` a odkazy v README.
 - `server/seznam-server.js` je server se sdíleným seznamem písniček (čistý
   `node:http`, bez Express), `server/docker-compose.yml` ho pouští
@@ -34,7 +36,7 @@ věci pro práci na kódu.
   a `slozka_mp3` (`~` se rozbalí přes `rozbalCestu`).
 - `playlist.json`: poslední načtený obsah playlistů (`id`, `nazev`,
   `interpret`, `delka`). `to_json`/`from_json` pro `Pisnicka`
-  v `pisnicka.cpp`, zápis přes `nlohmann::ordered_json` (pořadí klíčů),
+  v části `pisnicka`, zápis přes `nlohmann::ordered_json` (pořadí klíčů),
   `delka` jako celé sekundy (`std::chrono::seconds`).
 - Knihovny: libcurl (HTTP), TagLib 2 (ID3v2.3), utf8proc (NFKD, malá písmena),
   nlohmann/json. Na Fedoře `gcc-c++ cmake libcurl-devel taglib-devel
@@ -50,7 +52,7 @@ věci pro práci na kódu.
   texty pro uživatele s diakritikou.
 - 4 mezery, `std::format` + `vypis(...)` / `vypisChybu(...)` místo `printf`.
 - Do JSON z webu se sahá jen přes `hodnota<T>(j, {"album", "title"})`,
-  `pole(j, {...})`, `najdi` a `neprazdny` z `json.hpp` (nikdy nehází,
+  `pole(j, {...})`, `najdi` a `neprazdny` z části `json` (nikdy nehází,
   chybějící klíč nebo jiný typ = `nullopt` / prázdné pole). JSON se hned
   převede na struktury, dál se nepředává.
 - Žádné globální proměnné se stavem: nastavení jde přes `Volby` /
@@ -67,7 +69,7 @@ věci pro práci na kódu.
 - Chyba jedné písničky nesmí shodit celý běh: vypsat a pokračovat
   (`Tagovac::otaguj` chytá výjimky z tagování).
 
-## Důležité funkce v `src/`
+## Důležité funkce v `src/main.cpp`
 
 - `jmenoSouboru(p)`: `"Interpret - Název"` bez `.mp3`, zakázané znaky
   `/ \ : * ? " < > |` nahrazuje `_`, ořezává přes `orizni` (bílé znaky
@@ -77,24 +79,24 @@ věci pro práci na kódu.
 - `pisnickaZNazvu(jmeno)`: opačný směr, z `"Interpret - Název.mp3"` udělá
   `Pisnicka{ spotifyId, nazev, interpret, delka }`; bez ` - ` dá celé jméno do
   `nazev` a prázdný `interpret`.
-- `nactiZeSpotify(http, adresy)` (`spotify.cpp`): čte JSON z bloku
+- `nactiZeSpotify(http, adresy)` (`spotify`): čte JSON z bloku
   `__NEXT_DATA__` na `open.spotify.com/embed/<typ>/<id>`. Když Spotify změní
   stránku, rozbije se tady.
-- `stahniMp3(p, slozka)` (`youtube.cpp`): vrací cestu k souboru nebo
+- `stahniMp3(p, slozka)` (`youtube`): vrací cestu k souboru nebo
   `nullopt`, `%` v šabloně `yt-dlp` escapuje na `%%`.
-- `nactiPlaylist` / `ulozPlaylist` (`pisnicka.cpp`): `playlist.json`.
+- `nactiPlaylist` / `ulozPlaylist` (`pisnicka`): `playlist.json`.
 - `mp3VeSlozce(slozka)` rekurzivně, `jmenaVeSlozce(slozka)` jen kořen.
-- `Hledac::dohledej` (`metadata.cpp`): Deezer, při slabé shodě nebo
+- `Hledac::dohledej` (`metadata`): Deezer, při slabé shodě nebo
   kompilaci iTunes; kandidát nese `std::variant<OdkazDeezer, Info>` (detail
   z Deezeru se dotahuje až pro vítěze).
-- `zapisTagy` (`tagy.cpp`): prázdná hodnota = rámec nechat beze změny.
+- `zapisTagy` (`tagy`): prázdná hodnota = rámec nechat beze změny.
   Ukládá ID3v2.3, rok jako `TDRC`, TagLib z něj udělá `TYER`.
-- `SeznamPreskakovanych` (`preskakovane.cpp`): vzory s `*` a `?` (po
+- `SeznamPreskakovanych` (`preskakovane`): vzory s `*` a `?` (po
   znacích Unicode), ostatní znaky včetně `[ ]` doslova.
 - Přepínače: `nactiPrepinace` přes `getopt_long` (skupiny `-nf`, `-dX`,
   `--dir=X`, `--`, zkrácené dlouhé přepínače); hodnota v dalším argumentu
   začínající `-` = chyba.
-- `spust(volby)` v `main.cpp` větví na `jenTaguj` / `stahujZPlaylistu`,
+- `spust(volby)` v části `main` větví na `jenTaguj` / `stahujZPlaylistu`,
   `main` jen načte přepínače a chytá výjimky.
 
 ## Aktuální práce: sdílený seznam písniček na serveru
@@ -145,7 +147,7 @@ Záznam v `seznam.json` (české klíče jako v `playlist.json`):
 `soubor` je klíč pro porovnání (vždy přes `.toLowerCase()`). `id` je Spotify
 ID nebo `null`. `odkud` je `"spotify"` nebo `"local"`.
 
-### Klient (`src/`)
+### Klient (`src/main.cpp`)
 
 Přepínače:
 

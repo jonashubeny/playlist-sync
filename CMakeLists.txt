@@ -16,20 +16,7 @@ pkg_check_modules(TAGLIB REQUIRED IMPORTED_TARGET taglib)
 pkg_check_modules(UTF8PROC REQUIRED IMPORTED_TARGET libutf8proc)
 find_package(nlohmann_json 3.10 REQUIRED)
 
-add_executable(playlist-sync
-    src/main.cpp
-    src/http.cpp
-    src/metadata.cpp
-    src/pisnicka.cpp
-    src/prepinace.cpp
-    src/preskakovane.cpp
-    src/proces.cpp
-    src/soubory.cpp
-    src/spotify.cpp
-    src/tagy.cpp
-    src/text.cpp
-    src/youtube.cpp
-)
+add_executable(playlist-sync src/main.cpp)
 target_compile_options(playlist-sync PRIVATE -Wall -Wextra -Wpedantic -Wconversion)
 target_link_libraries(playlist-sync PRIVATE
     PkgConfig::CURL

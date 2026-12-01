@@ -3,3 +3,6 @@ config.json
 node_modules/
 /build/
 /playlist-sync
+/server/tokeny.json
+/server/seznam.json
+/server/data/

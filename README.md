@@ -211,26 +211,29 @@ Seznam je v `preskocit.txt` vedle programu, jeden název souboru nebo vzor na
 
 ## Práce na kódu
 
-Klient je ve složce `src/`, každá část má svůj `.hpp` (rozhraní) a `.cpp`:
+Celý klient je v jednom souboru `src/main.cpp`, rozděleném na části
+(`// ========== jmeno ==========`), v tomhle pořadí:
 
-| Soubor | Co v něm je |
+| Část | Co v ní je |
 |---|---|
-| `main.cpp` | config, běh stahování (`stahujZPlaylistu`) a tagování (`jenTaguj`), `main` |
-| `prepinace` | přepínače (`getopt_long`) a nápověda |
+| `vypis`, `json` | výpisy, `ChybaUzivatele`, bezpečné čtení JSON |
+| `text`, `proces`, `soubory` | Unicode, spouštění programů bez shellu, soubory a cesty |
+| `http` | HTTP klient nad libcurl |
+| `pisnicka` | `Pisnicka`, `jmenoSouboru`, čtení a zápis `playlist.json` |
+| `preskakovane` | seznam přeskakovaných (`preskocit.txt`) |
 | `spotify` | načtení playlistů z embed stránky Spotify |
 | `youtube` | stažení mp3 přes `yt-dlp` |
-| `pisnicka` | `Pisnicka`, `jmenoSouboru`, čtení a zápis `playlist.json` |
 | `metadata` | hledání na Deezeru a iTunes, skóre shody (`Hledac`) |
 | `tagy` | zápis tagů přes TagLib a tagování souborů (`Tagovac`) |
-| `preskakovane` | seznam přeskakovaných (`preskocit.txt`) |
-| `http` | HTTP klient nad libcurl |
-| `proces` | spouštění programů bez shellu |
-| `soubory`, `text`, `json.hpp`, `vypis.hpp` | soubory a cesty, Unicode, bezpečné čtení JSON, výpisy |
+| `prepinace` | přepínače (`getopt_long`) a nápověda |
+| `main` | config, běh stahování (`stahujZPlaylistu`) a tagování (`jenTaguj`), `main` |
+
+Každá část smí používat jen to, co je nad ní.
 
 Běžný postup:
 
 ```bash
-# uprav soubory v src/
+# uprav src/main.cpp
 cmake --build build        # zkompiluj, varování (-Wall -Wextra) ber vážně
 ./playlist-sync -n         # vyzkoušej bez zápisu
 ./playlist-sync -n -s faded   # vyzkoušej tagování jedné písničky
@@ -257,7 +260,7 @@ Na co dát pozor:
   (viz `Tagovac::otaguj`).
 - Spotify data se čtou z embed stránky (`open.spotify.com/embed/...`, blok
   `__NEXT_DATA__`). Když Spotify stránku změní, program skončí hláškou „nejsou
-  data playlistu“ a je potřeba upravit `src/spotify.cpp`.
+  data playlistu“ a je potřeba upravit část `spotify` v `src/main.cpp`.
 - Identifikátory, výpisy i komentáře česky. Komentáře bez diakritiky, texty
   pro uživatele s diakritikou.
 
@@ -265,7 +268,7 @@ Na co dát pozor:
 
 | Soubor | Co v něm je |
 |---|---|
-| `src/` | zdrojáky programu |
+| `src/main.cpp` | zdroják programu |
 | `CMakeLists.txt` | jak program zkompilovat |
 | `playlist-sync` | zkompilovaný program (není v gitu) |
 | `config.json` | nastavení (není v gitu), vzor v `config-example.json` |
