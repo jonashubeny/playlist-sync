@@ -55,12 +55,22 @@ async function nactiTokeny() {
     }
 }
 
+// jmeno uzivatele podle hlavicky "Authorization: Bearer <token>", jinak null
+async function overUzivatele(req) {
+    const [typ, token] = (req.headers.authorization ?? "").split(" ");
+    if (typ !== "Bearer" || !token) return null;
+    const tokeny = await nactiTokeny();
+    return tokeny[hashTokenu(token)] ?? null;
+}
+
 // pisnicka je v seznamu, kdyz sedi Spotify ID nebo nazev souboru
 function klicSouboru(soubor) {
     return soubor.toLowerCase();
 }
 
-function pridej(seznam, nove) {
+function pridej(seznam, nove, uzivatel) {
+    // jeden cas pro cely POST
+    const ted = new Date().toISOString();
     const ids = new Set(seznam.filter((p) => p.id).map((p) => p.id));
     const soubory = new Set(seznam.map((p) => klicSouboru(p.soubor)));
     const pridane = [];
@@ -77,6 +87,8 @@ function pridej(seznam, nove) {
             delka: p.delka ?? null,
             soubor: p.soubor,
             odkud: p.odkud ?? null,
+            pridano: ted,
+            pridal: uzivatel,
         };
         seznam.push(pisnicka);
         pridane.push(pisnicka);
@@ -139,6 +151,11 @@ const server = createServer((req, res) => {
 });
 
 async function zpracuj(req, res) {
+    const uzivatel = await overUzivatele(req);
+    if (!uzivatel) {
+        return odpovez(res, 401, { chyba: "chybí nebo neplatný token" });
+    }
+
     const { pathname } = new URL(req.url, "http://localhost");
 
     if (pathname === "/pisnicky" && req.method === "GET") {
@@ -156,7 +173,7 @@ async function zpracuj(req, res) {
             return odpovez(res, 400, { chyba: "tělo musí být JSON pole písniček" });
         }
         const seznam = await nactiSeznam();
-        const pridane = pridej(seznam, nove);
+        const pridane = pridej(seznam, nove, uzivatel);
         if (pridane.length > 0) {
             await ulozJson(SEZNAM_JSON, seznam);
             console.log(`Přidáno ${pridane.length}: ${pridane.map((p) => p.soubor).join(", ")}`);
