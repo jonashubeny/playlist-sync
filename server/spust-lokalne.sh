@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Pusti seznam-server.js lokalne na zkouseni, s pevnym testovacim tokenem.
 #   ./server/spust-lokalne.sh            # data v server/data, zustanou mezi spustenimi
-#   ./server/spust-lokalne.sh --cisty    # smaze seznam.json a zacne s prazdnym seznamem
+#   ./server/spust-lokalne.sh --reset    # smaze seznam.json a zacne s prazdnym seznamem
 # Zastaveni: Ctrl+C. Port jde zmenit pres PORT=4000 ./server/spust-lokalne.sh
 set -euo pipefail
 
@@ -11,7 +11,7 @@ PORT="${PORT:-3456}"
 TOKEN="test-token"
 JMENO="test"
 
-if [[ "${1:-}" == "--cisty" ]]; then
+if [[ "${1:-}" == "--reset" ]]; then
     rm -f "$DATA/seznam.json"
     echo "Seznam smazán, začíná se s prázdným."
 fi
