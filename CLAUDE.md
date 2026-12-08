@@ -2,8 +2,10 @@
 
 CLI v C++, který stáhne písničky ze Spotify playlistů jako mp3 (přes `yt-dlp`
 z YouTube) a otaguje je (Deezer, záložně iTunes). Server se sdíleným seznamem
-zůstává v Node.js. Uživatelská dokumentace je v `README.md`, tady jsou jen
-věci pro práci na kódu.
+zůstává v Node.js. Uživatelská dokumentace je v `README.md` (krátký
+rozcestník) a v návodech v `docs/` (`instalace`, `pouziti`, `jak-to-funguje`,
+`server`, `vyvoj`, `problemy`, diagramy v Mermaidu). Při změně chování upravit
+příslušný návod. Tady jsou jen věci pro práci na kódu.
 
 ## Struktura
 
@@ -29,7 +31,7 @@ věci pro práci na kódu.
   se stejně ověřilo i proti původnímu jednosouborovému `playlist-sync.cpp`
   (je v gitu, commit `86058ab`). Rozdělení do modulů je v commitu `0e3d6f6`,
   pak se zase sloučilo do `src/main.cpp`. Až uživatel schválí smazání Node verze,
-  smazat i `package.json`, `package-lock.json` a odkazy v README.
+  smazat i `package.json`, `package-lock.json` a odkazy v README a `docs/vyvoj.md`.
 - `server/seznam-server.js` je server se sdíleným seznamem písniček (čistý
   `node:http`, bez Express), `server/docker-compose.yml` ho pouští
   v kontejneru `node:22-alpine` na jonas-serveru (`server/package.json` jen

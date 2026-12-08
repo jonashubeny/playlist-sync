@@ -1,0 +1,132 @@
+# 🖥️ Sdílený seznam na serveru
+
+[← zpět na README](../README.md)
+
+Na jonas-serveru běží jeden společný seznam písniček. Každé zařízení na něj
+nahraje svoje písničky a s `--server` si stáhne ty, které přidali ostatní.
+
+```mermaid
+flowchart LR
+    subgraph T[🔒 Tailscale]
+        R[(seznam.json<br/>na jonas-serveru)]
+    end
+    A[💻 notebook] <-->|GET / POST /pisnicky| R
+    B[🖥️ desktop] <-->|GET / POST /pisnicky| R
+    C[💻 Petr] <-->|GET / POST /pisnicky| R
+```
+
+## Na zařízení
+
+Když je v `config.json` nastavený `server` a `token`:
+
+```bash
+./playlist-sync --server-url http://100.x.y.z:3456    # adresu vypíše nasad.sh
+./playlist-sync --token TVŮJ_TOKEN
+./playlist-sync -n                                    # vyzkoušej, co by se nahrálo
+```
+
+```mermaid
+sequenceDiagram
+    participant K as playlist-sync
+    participant S as server
+    K->>K: stáhne nové ze Spotify
+    K->>S: GET /pisnicky
+    S-->>K: celý seznam
+    opt s --server
+        K->>K: stáhne a otaguje, co lokálně chybí
+    end
+    K->>S: POST /pisnicky (lokální, které na serveru nejsou)
+    S-->>K: { pridano, celkem }
+```
+
+1. Po stažení ze Spotify si program načte seznam ze serveru.
+2. S `--server` stáhne a otaguje písničky, které jsou na serveru, ale ve
+   `slozka_mp3` chybí. Uloží je **přesně pod stejným názvem souboru**, takže
+   se příště nestahují znovu. Na YouTube hledá podle `Interpret - Název`,
+   u souborů bez ` - ` v názvu jen podle názvu (tam se občas trefí špatné
+   video).
+3. Nakonec nahraje na server všechny `.mp3` z kořene `slozka_mp3` (ne
+   z podsložek), které tam ještě nejsou, i ručně přidané. Písnička
+   z playlistu jde i se Spotify ID, ostatní s interpretem a názvem
+   z názvu souboru.
+
+Opakované spuštění nic nezdvojí, server stejný soubor (bez ohledu na velikost
+písmen) ani stejné Spotify ID podruhé nepřidá. Když server neodpovídá,
+vypíše se jen varování a všechno ostatní proběhne normálně. Když server
+odmítne token, program skončí s návodem, jak nastavit nový. Mazání zatím
+není: smazaný soubor se s `--server` stáhne znovu.
+
+## Nasazení serveru
+
+Server je `server/seznam-server.js` (Node.js bez závislostí). Na jonas-serveru
+běží v Dockeru a je dostupný **jen přes Tailscale**: port se publikuje jen na
+Tailscale IP serveru, z internetu ani z domácí sítě vidět není. HTTPS netřeba,
+Tailscale provoz šifruje.
+
+Na serveru musí běžet Docker (s `docker compose`) a Tailscale.
+
+```bash
+ssh jonas-server
+git clone https://github.com/jonashubeny/playlist-sync.git   # poprvé
+cd playlist-sync
+git pull                                                      # příště
+./server/nasad.sh jonas                 # spustí server a vytvoří token pro jonas
+```
+
+`nasad.sh`:
+
+- zjistí Tailscale IP (`tailscale ip -4`) a uloží ji do `server/.env`
+  (z ní maže i starý `SEZNAM_TOKEN`, ten se už nepoužívá),
+- spustí `docker compose up -d` a ověří, že server odpovídá,
+- pro každé jméno za ním vytvoří token a **jednou ho vypíše**, ulož si ho.
+  Kdo už token má, toho přeskočí,
+- vypíše, co zadat na zařízeních.
+
+Spouštěj ho znovu po každém `git pull`, data zůstanou. Jiný port než 3456:
+`PORT=4000` do `server/.env`.
+
+### Uživatelé
+
+Další uživatel kdykoli později (bez restartu):
+
+```bash
+./server/nasad.sh petr
+# nebo ve složce server/:  docker compose exec seznam node seznam-server.js --novy-token petr
+```
+
+Data jsou v `server/data/` na serveru: `seznam.json` (seznam písniček)
+a `tokeny.json` (SHA-256 hashe tokenů → jméno, samotné tokeny se
+neukládají). Soubory vytváří kontejner jako root, takže uživatele odebereš
+smazáním jeho řádku přes `sudo nano server/data/tokeny.json`.
+
+## API
+
+Všechny požadavky potřebují `Authorization: Bearer <token>`, jinak `401`.
+
+- `GET /pisnicky`: celý seznam.
+- `POST /pisnicky`: pole písniček. Uložené (stejné `id` nebo `soubor` bez
+  ohledu na velikost písmen) přeskočí, vrátí `{ "pridano": 1, "celkem": 42 }`.
+  `pridano` (čas) a `pridal` (jméno podle tokenu) doplní server.
+
+```json
+{
+    "id": "3eibuD91myd82Uc8jruuzM",
+    "nazev": "Stereoid",
+    "interpret": "Vypsana Fixa",
+    "delka": 220,
+    "soubor": "Vypsana Fixa - Stereoid.mp3",
+    "odkud": "spotify",
+    "pridano": "2026-11-05T10:00:00.000Z",
+    "pridal": "jonas"
+}
+```
+
+## Lokální zkoušení
+
+```bash
+./server/spust-lokalne.sh            # server na localhost:3456, token "test-token"
+./server/spust-lokalne.sh --reset    # totéž s prázdným seznamem
+```
+
+Skript vypíše příkazy `curl` na vyzkoušení a jak na server nasměrovat klienta.
+Data jsou v `server/data/` (v `.gitignore`).
