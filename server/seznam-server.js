@@ -68,6 +68,15 @@ function klicSouboru(soubor) {
     return soubor.toLowerCase();
 }
 
+function platnySoubor(soubor) {
+    return typeof soubor === "string"
+        && soubor.length > 4
+        && soubor.toLowerCase().endsWith(".mp3")
+        && !soubor.startsWith(".")
+        && !soubor.includes("/")
+        && !soubor.includes("\0");
+}
+
 function pridej(seznam, nove, uzivatel) {
     // jeden cas pro cely POST
     const ted = new Date().toISOString();
@@ -76,8 +85,9 @@ function pridej(seznam, nove, uzivatel) {
     const pridane = [];
 
     for (const p of nove) {
-        // bez nazvu souboru nevime, jak ji ulozit -> preskocit
-        if (typeof p?.soubor !== "string" || !p.soubor.endsWith(".mp3")) continue;
+        // bez nazvu souboru nevime, jak ji ulozit -> preskocit; jen obycejne
+        // jmeno souboru, zadne cesty ("../", "/")
+        if (!platnySoubor(p?.soubor)) continue;
         if ((p.id && ids.has(p.id)) || soubory.has(klicSouboru(p.soubor))) continue;
 
         const pisnicka = {

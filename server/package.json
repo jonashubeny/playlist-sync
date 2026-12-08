@@ -1,0 +1,6 @@
+{
+  "name": "seznam-server",
+  "private": true,
+  "type": "module",
+  "description": "Server se sdíleným seznamem písniček pro playlist-sync, bez závislostí"
+}

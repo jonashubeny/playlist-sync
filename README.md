@@ -104,7 +104,9 @@ ln -s ~/0_PROJEKTY/playlist-sync/playlist-sync ~/.local/bin/playlist-sync
         "https://open.spotify.com/playlist/...",
         "https://open.spotify.com/album/..."
     ],
-    "slozka_mp3": "~/Hudba/playlist"
+    "slozka_mp3": "~/Hudba/playlist",
+    "server": "http://100.x.y.z:3456",
+    "token": "tvůj token"
 }
 ```
 
@@ -112,16 +114,25 @@ ln -s ~/0_PROJEKTY/playlist-sync/playlist-sync ~/.local/bin/playlist-sync
   nejvýš 100 skladeb na playlist, takže větší playlist rozděl na víc menších.
   Za poslední URL v poli nesmí být čárka.
 - `slozka_mp3`: kam se ukládají mp3, `~` znamená domovskou složku.
+- `server`, `token`: nepovinné, sdílený seznam písniček, viz
+  [Sdílený seznam na serveru](#sdílený-seznam-na-serveru). Nastavují se
+  přepínači, ruční úprava není potřeba:
+
+  ```bash
+  ./playlist-sync --server-url http://100.x.y.z:3456
+  ./playlist-sync --token TVŮJ_TOKEN
+  ```
 
 `config.json` je v `.gitignore`, takže si ho na každém zařízení nastavíš zvlášť,
-třeba s jinou cestou ke složce.
+třeba s jinou cestou ke složce. Je v něm token, takže ho nikam nenahrávej.
 
 ## Použití
 
 ```bash
 ./playlist-sync                   # stáhni nové písničky a otaguj je
 ./playlist-sync --otagovat        # navíc otaguj i ručně přidané písničky
-./playlist-sync -n                # jen ukaž, co by se stáhlo
+./playlist-sync -n                # jen ukaž, co by se stáhlo a nahrálo na server
+./playlist-sync --server          # stáhni i písničky, které přidali ostatní
 ./playlist-sync -d ~/Hudba        # otaguj jinou složku, nic nestahuj
 ./playlist-sync -s faded          # přetaguj jednu písničku
 ./playlist-sync -x "Alex G - *"   # tyhle soubory příště přeskoč
@@ -140,16 +151,19 @@ tagy by se našly, a nic nezmění.
 | `-d`, `--dir SLOŽKA` | nic nestahuje, jen otaguje mp3 v téhle složce (i podsložky). Lze zadat víckrát. |
 | `-s`, `--pisnicka NÁZEV` | nic nestahuje, přetaguje jednu písničku. Stačí cesta k souboru nebo část názvu, na diakritice a velikosti písmen nezáleží. Vždy znovu, seznam přeskakovaných neplatí. Lze zadat víckrát. |
 | `-x`, `--preskocit SOUBOR…` | přidá soubory nebo vzory (`*`, `?`) do `preskocit.txt` a skončí |
-| `-n`, `--dry-run` | jen vypíše, co by se stáhlo a jaké tagy by se našly, nic nezapisuje |
+| `-n`, `--dry-run` | jen vypíše, co by se stáhlo, jaké tagy by se našly a co by se nahrálo na server / stáhlo z něj, nic nezapisuje |
 | `-f`, `--force` | přetaguje i soubory, které už album i cover mají |
 | `--save-cover` | uloží cover i jako `Soubor.jpg` vedle mp3 |
 | `--min-score ČÍSLO` | minimální shoda pro přijetí výsledku hledání (0–1, výchozí 0.75) |
+| `--server` | navíc stáhne písničky, které jsou na serveru a ve `slozka_mp3` chybí |
+| `--server-url URL` | uloží adresu serveru do `config.json` a skončí (`""` = vypnout) |
+| `--token TOKEN` | uloží tvůj token do `config.json` a skončí |
 
 Krátké přepínače jde spojovat (`-nf` = `-n -f`) a hodnotu napsat i jako
 `--dir=SLOŽKA`. Slova bez přepínače se berou jako další složky pro `-d`.
 
-S `-d` nebo `-s` program pracuje jen se soubory na disku a Spotify vůbec
-nenačítá. Ostatní přepínače platí ve všech režimech.
+S `-d` nebo `-s` program pracuje jen se soubory na disku a Spotify ani
+server vůbec nenačítá. Ostatní přepínače platí ve všech režimech.
 
 ## Jak to funguje
 
@@ -166,6 +180,28 @@ Díky tomu můžeš složku sdílet mezi víc zařízeními (Syncthing, flashka�
 a každé zařízení dotáhne jen to, co ve složce chybí. Když soubor přejmenuješ
 nebo smažeš, při dalším spuštění se stáhne znovu. Znaky `/ \ : * ? " < > |`
 se v názvu souboru nahrazují `_`.
+
+### Sdílený seznam na serveru
+
+Na jonas-serveru běží jeden společný seznam písniček (jak ho spustit, viz
+[Server](#server)). Když je v `config.json` nastavený `server` a `token`:
+
+1. Po stažení ze Spotify si program načte seznam ze serveru.
+2. S `--server` stáhne a otaguje písničky, které jsou na serveru, ale ve
+   `slozka_mp3` chybí. Uloží je **přesně pod stejným názvem souboru**, takže
+   se příště nestahují znovu. Na YouTube hledá podle `Interpret - Název`,
+   u souborů bez ` - ` v názvu jen podle názvu (tam se občas trefí špatné
+   video).
+3. Nakonec nahraje na server všechny `.mp3` z kořene `slozka_mp3` (ne
+   z podsložek), které tam ještě nejsou, i ručně přidané. Písnička
+   z playlistu jde i se Spotify ID, ostatní s interpretem a názvem
+   z názvu souboru.
+
+Opakované spuštění nic nezdvojí, server stejný soubor (bez ohledu na velikost
+písmen) ani stejné Spotify ID podruhé nepřidá. Když server neodpovídá,
+vypíše se jen varování a všechno ostatní proběhne normálně. Když server
+odmítne token, program skončí s návodem, jak nastavit nový. Mazání zatím
+není: smazaný soubor se s `--server` stáhne znovu.
 
 ### Tagování
 
@@ -209,6 +245,89 @@ znovu. Přidej je do seznamu přeskakovaných:
 Seznam je v `preskocit.txt` vedle programu, jeden název souboru nebo vzor na
 řádek. Řádky začínající `#` se ignorují.
 
+## Server
+
+Server se sdíleným seznamem je `server/seznam-server.js` (Node.js bez
+závislostí). Na jonas-serveru běží v Dockeru a je dostupný **jen přes
+Tailscale**: port se publikuje jen na Tailscale IP serveru, z internetu ani
+z domácí sítě vidět není. HTTPS netřeba, Tailscale provoz šifruje.
+
+### Nasazení
+
+Na serveru musí běžet Docker (s `docker compose`) a Tailscale.
+
+```bash
+ssh jonas-server
+git clone https://github.com/jonashubeny/playlist-sync.git   # poprvé
+cd playlist-sync
+git pull                                                      # příště
+./server/nasad.sh jonas                 # spustí server a vytvoří token pro jonas
+```
+
+`nasad.sh`:
+
+- zjistí Tailscale IP (`tailscale ip -4`) a uloží ji do `server/.env`
+  (z ní maže i starý `SEZNAM_TOKEN`, ten se už nepoužívá),
+- spustí `docker compose up -d` a ověří, že server odpovídá,
+- pro každé jméno za ním vytvoří token a **jednou ho vypíše**, ulož si ho.
+  Kdo už token má, toho přeskočí,
+- vypíše, co zadat na zařízeních.
+
+Spouštěj ho znovu po každém `git pull`, data zůstanou. Jiný port než 3456:
+`PORT=4000` do `server/.env`.
+
+Další uživatel kdykoli později (bez restartu):
+
+```bash
+./server/nasad.sh petr
+# nebo ve složce server/:  docker compose exec seznam node seznam-server.js --novy-token petr
+```
+
+Pak na každém zařízení:
+
+```bash
+./playlist-sync --server-url http://100.x.y.z:3456    # adresu vypíše nasad.sh
+./playlist-sync --token TOKEN_TOHO_UŽIVATELE
+./playlist-sync -n                                    # vyzkoušej, co by se nahrálo
+```
+
+Data jsou v `server/data/` na serveru: `seznam.json` (seznam písniček)
+a `tokeny.json` (SHA-256 hashe tokenů → jméno, samotné tokeny se
+neukládají). Soubory vytváří kontejner jako root, takže uživatele odebereš
+smazáním jeho řádku přes `sudo nano server/data/tokeny.json`.
+
+### API
+
+Všechny požadavky potřebují `Authorization: Bearer <token>`, jinak `401`.
+
+- `GET /pisnicky`: celý seznam.
+- `POST /pisnicky`: pole písniček. Uložené (stejné `id` nebo `soubor` bez
+  ohledu na velikost písmen) přeskočí, vrátí `{ "pridano": 1, "celkem": 42 }`.
+  `pridano` (čas) a `pridal` (jméno podle tokenu) doplní server.
+
+```json
+{
+    "id": "3eibuD91myd82Uc8jruuzM",
+    "nazev": "Stereoid",
+    "interpret": "Vypsana Fixa",
+    "delka": 220,
+    "soubor": "Vypsana Fixa - Stereoid.mp3",
+    "odkud": "spotify",
+    "pridano": "2026-11-05T10:00:00.000Z",
+    "pridal": "jonas"
+}
+```
+
+### Lokální zkoušení
+
+```bash
+./server/spust-lokalne.sh            # server na localhost:3456, token "test-token"
+./server/spust-lokalne.sh --reset    # totéž s prázdným seznamem
+```
+
+Skript vypíše příkazy `curl` na vyzkoušení a jak na server nasměrovat klienta.
+Data jsou v `server/data/` (v `.gitignore`).
+
 ## Práce na kódu
 
 Celý klient je v jednom souboru `src/main.cpp`, rozděleném na části
@@ -220,13 +339,14 @@ Celý klient je v jednom souboru `src/main.cpp`, rozděleném na části
 | `text`, `proces`, `soubory` | Unicode, spouštění programů bez shellu, soubory a cesty |
 | `http` | HTTP klient nad libcurl |
 | `pisnicka` | `Pisnicka`, `jmenoSouboru`, čtení a zápis `playlist.json` |
+| `server` | sdílený seznam: `Server` (`GET`/`POST /pisnicky`), `ZaznamServeru` |
 | `preskakovane` | seznam přeskakovaných (`preskocit.txt`) |
 | `spotify` | načtení playlistů z embed stránky Spotify |
 | `youtube` | stažení mp3 přes `yt-dlp` |
 | `metadata` | hledání na Deezeru a iTunes, skóre shody (`Hledac`) |
 | `tagy` | zápis tagů přes TagLib a tagování souborů (`Tagovac`) |
 | `prepinace` | přepínače (`getopt_long`) a nápověda |
-| `main` | config, běh stahování (`stahujZPlaylistu`) a tagování (`jenTaguj`), `main` |
+| `main` | config, běh stahování (`stahujZPlaylistu`, `synchronizujSeServerem`) a tagování (`jenTaguj`), `main` |
 
 Každá část smí používat jen to, co je nad ní.
 
@@ -274,7 +394,10 @@ Na co dát pozor:
 | `config.json` | nastavení (není v gitu), vzor v `config-example.json` |
 | `playlist.json` | poslední načtený obsah playlistů (není v gitu) |
 | `preskocit.txt` | seznam přeskakovaných souborů |
-| `server/` | server se sdíleným seznamem písniček (rozpracovaný) |
+| `server/seznam-server.js` | server se sdíleným seznamem písniček |
+| `server/docker-compose.yml`, `server/nasad.sh` | nasazení serveru na jonas-serveru |
+| `server/spust-lokalne.sh` | server na zkoušení na vlastním počítači |
+| `server/.env`, `server/data/` | Tailscale IP, seznam a tokeny na serveru (není v gitu) |
 | `playlist-sync.js`, `package.json` | původní verze v Node.js, zatím ponechaná pro porovnání |
 
 ## Časté problémy
@@ -293,5 +416,15 @@ Na co dát pozor:
 - **Stáhla se špatná verze z YouTube**: smaž soubor a stáhni ho ručně. Pak ho
   otaguj přes `-s` a název souboru nech `Interpret - Název.mp3`, aby ho
   program příště nestahoval znovu.
+- **`Varování: server … neodpovídá`**: server neběží, nebo nejsi připojený
+  k Tailscale (`tailscale status`). Stahování ze Spotify proběhlo normálně,
+  nahraje se to při dalším běhu.
+- **`odmítl token (401)`**: token je špatně nebo byl smazaný ze serveru. Nech
+  si vytvořit nový (`./server/nasad.sh JMÉNO` na serveru) a nastav ho přes
+  `--token`.
+- **Server po restartu jonas-serveru neběží** a `docker compose logs` hlásí
+  `cannot assign requested address`: Docker nastartoval dřív než Tailscale.
+  Stačí znovu `./server/nasad.sh`. Natrvalo pomůže
+  `echo 'net.ipv4.ip_nonlocal_bind=1' | sudo tee /etc/sysctl.d/90-tailscale-bind.conf && sudo sysctl --system`.
 - **Našlo to špatné album**: zkus vyšší `--min-score`, nebo písničku přidej do
   seznamu přeskakovaných a otaguj ji ručně.

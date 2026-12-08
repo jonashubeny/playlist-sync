@@ -11,9 +11,10 @@ věci pro práci na kódu.
   vlastních hlaviček. Je rozdělený na části `// ========== jmeno ==========`
   v pořadí závislostí (část používá jen to, co je nad ní, dopředné deklarace
   nejsou): `vypis`, `json`, `text`, `proces`, `soubory`, `http`, `pisnicka`,
-  `preskakovane`, `spotify`, `youtube`, `metadata` (`Hledac`: Deezer/iTunes
-  + skóre), `tagy` (`Tagovac` + TagLib), `prepinace` (`getopt_long`,
-  nápověda), `main` (config, `stahujZPlaylistu`, `jenTaguj`, `main`).
+  `server` (`Server`, `ZaznamServeru`, `ChybaServeru`), `preskakovane`,
+  `spotify`, `youtube`, `metadata` (`Hledac`: Deezer/iTunes + skóre), `tagy` (`Tagovac` + TagLib), `prepinace` (`getopt_long`,
+  nápověda), `main` (config, `ulozNastaveniServeru`, `stahujZPlaylistu`,
+  `synchronizujSeServerem`, `jenTaguj`, `main`).
   Pomocné věci každé části v jejím anonymním namespace. Všechny `#include`
   jsou nahoře v souboru. Sestavení `cmake -B build &&
   cmake --build build` (s `-Wall -Wextra -Wpedantic -Wconversion`, musí
@@ -31,9 +32,14 @@ věci pro práci na kódu.
   smazat i `package.json`, `package-lock.json` a odkazy v README.
 - `server/seznam-server.js` je server se sdíleným seznamem písniček (čistý
   `node:http`, bez Express), `server/docker-compose.yml` ho pouští
-  v kontejneru `node:22-alpine` na jonas-serveru. Viz „Aktuální práce“.
-- `config.json` (vzor `config-example.json`): `playlist_url` (string nebo pole)
-  a `slozka_mp3` (`~` se rozbalí přes `rozbalCestu`).
+  v kontejneru `node:22-alpine` na jonas-serveru (`server/package.json` jen
+  kvůli `"type": "module"`, mounty s `:z` kvůli SELinuxu). Port se publikuje
+  na `TAILSCALE_IP` z `server/.env` (`PORT` volitelně), `.env` zapisuje
+  `server/nasad.sh` (deploy + tokeny). `server/spust-lokalne.sh` = lokální
+  server s tokenem `test-token`. Viz „Aktuální práce“.
+- `config.json` (vzor `config-example.json`): `playlist_url` (string nebo pole),
+  `slozka_mp3` (`~` se rozbalí přes `rozbalCestu`), volitelně `server`
+  a `token` (zapisuje `--server-url` / `--token`, soubor pak má práva 600).
 - `playlist.json`: poslední načtený obsah playlistů (`id`, `nazev`,
   `interpret`, `delka`). `to_json`/`from_json` pro `Pisnicka`
   v části `pisnicka`, zápis přes `nlohmann::ordered_json` (pořadí klíčů),
@@ -82,10 +88,16 @@ věci pro práci na kódu.
 - `nactiZeSpotify(http, adresy)` (`spotify`): čte JSON z bloku
   `__NEXT_DATA__` na `open.spotify.com/embed/<typ>/<id>`. Když Spotify změní
   stránku, rozbije se tady.
-- `stahniMp3(p, slozka)` (`youtube`): vrací cestu k souboru nebo
-  `nullopt`, `%` v šabloně `yt-dlp` escapuje na `%%`.
+- `stahniMp3(p, slozka, soubor)` (`youtube`): vrací cestu k souboru nebo
+  `nullopt`, `%` v šabloně `yt-dlp` escapuje na `%%`. S `soubor` (ze serveru)
+  uloží přesně pod tímhle jménem (i `.MP3`, přejmenuje), jinak
+  `jmenoSouboru(p)`. Bez interpreta hledá jen podle názvu.
+- `klicSouboru` (`maleZnaky`, utf8proc) porovnává názvy se serverem bez
+  ohledu na velikost písmen; `platnyNazevSouboru` odmítne názvy ze serveru
+  s `/`, začínající `.` apod. (stejná kontrola je i na serveru).
 - `nactiPlaylist` / `ulozPlaylist` (`pisnicka`): `playlist.json`.
-- `mp3VeSlozce(slozka)` rekurzivně, `jmenaVeSlozce(slozka)` jen kořen.
+- `mp3VeSlozce(slozka)` rekurzivně, `jmenaVeSlozce(slozka)` jen kořen,
+  `mp3VKoreni(slozka)` jen mp3 soubory v kořeni (nahrávání na server).
 - `Hledac::dohledej` (`metadata`): Deezer, při slabé shodě nebo
   kompilaci iTunes; kandidát nese `std::variant<OdkazDeezer, Info>` (detail
   z Deezeru se dotahuje až pro vítěze).
@@ -102,7 +114,12 @@ věci pro práci na kódu.
 ## Aktuální práce: sdílený seznam písniček na serveru
 
 GitHub issue #1 (`gh issue view 1 --comments`). Platí komentář s plánem,
-původní popis issue je zastaralý.
+původní popis issue je zastaralý. Plán v issue ještě počítá s moduly
+(`server.hpp`, `prepinace.cpp`), klient je ale jeden soubor `src/main.cpp`.
+
+Stav (2026-12-07): server i klient hotové a ověřené lokálně (i v kontejneru
+přes podman). Zbývá nasazení na jonas-serveru (`./server/nasad.sh JMENO`,
+krok 3 v issue), to dělá uživatel ručně.
 
 Na jonas-serveru běží jedna oficiální verze seznamu písniček. Každé zařízení
 při běžném spuštění nahraje na server všechny svoje lokální písničky, které

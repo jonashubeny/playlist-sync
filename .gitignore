@@ -6,3 +6,4 @@ node_modules/
 /server/tokeny.json
 /server/seznam.json
 /server/data/
+/server/.env

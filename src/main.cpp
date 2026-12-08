@@ -251,6 +251,22 @@ std::string bezDiakritiky(std::string_view text) {
     return vysledek;
 }
 
+// mala pismena (Unicode, bez rozkladu diakritiky); porovnani nazvu souboru
+// se serverem, ktery pouziva toLowerCase()
+std::string maleZnaky(std::string_view text) {
+    std::string vysledek;
+    for (size_t i = 0; i < text.size();) {
+        auto [kod, delka] = dalsiZnak(text, i);
+        if (kod >= 0xDC00 && kod <= 0xDCFF) {
+            vysledek.append(text, i, delka);  // neplatny bajt beze zmeny
+        } else {
+            pridejZnak(vysledek, static_cast<char32_t>(utf8proc_tolower(static_cast<utf8proc_int32_t>(kod))));
+        }
+        i += delka;
+    }
+    return vysledek;
+}
+
 // text jako posloupnost Unicode znaku; neplatny bajt b se prevede na
 // U+DC00 + b (nikdy nekoliduje s platnym znakem)
 std::u32string naZnaky(std::string_view s) {
@@ -489,6 +505,15 @@ std::set<std::string> jmenaVeSlozce(const fs::path& slozka) {
     return jmena;
 }
 
+// jmena mp3 souboru primo ve slozce (bez podslozek), serazena
+std::vector<std::string> mp3VKoreni(const fs::path& slozka) {
+    std::vector<std::string> jmena;
+    for (const auto& jmeno : jmenaVeSlozce(slozka)) {
+        if (konciNaMp3(jmeno) && jeSoubor(slozka / jmeno)) jmena.push_back(jmeno);
+    }
+    return jmena;
+}
+
 // ========== http ==========
 
 struct OdpovedHttp {
@@ -504,6 +529,14 @@ struct Obrazek {
 
 using Parametry = std::vector<std::pair<std::string, std::string>>;
 
+struct PozadavekHttp {
+    std::string metoda = "GET";
+    std::string adresa;
+    std::vector<std::string> hlavicky{};  // "Jmeno: hodnota"
+    std::optional<std::string> telo{};
+    std::chrono::milliseconds limit{30000};
+};
+
 // HTTP klient nad libcurl. Jedno spojeni se pouziva pro vsechny pozadavky
 // (keep-alive), takze opakovane dotazy na Deezer jsou rychlejsi.
 class Http {
@@ -513,6 +546,8 @@ public:
     Http& operator=(const Http&) = delete;
 
     // nullopt = sitova chyba nebo timeout; HTTP chyba (404, ...) je odpoved
+    std::optional<OdpovedHttp> posli(const PozadavekHttp& pozadavek);
+
     std::optional<OdpovedHttp> get(const std::string& adresa, std::chrono::milliseconds limit);
 
     // GET s parametry v URL, odpoved jako JSON; zkusi to 3x, pri prekroceni
@@ -550,6 +585,10 @@ size_t pridejData(char* data, size_t velikost, size_t pocet, void* cil) {
     return velikost * pocet;
 }
 
+struct UvolniSeznam {
+    void operator()(curl_slist* seznam) const { curl_slist_free_all(seznam); }
+};
+
 }  // namespace
 
 Http::Http() {
@@ -558,25 +597,50 @@ Http::Http() {
     if (!curl_) throw std::runtime_error("libcurl se nepodařilo inicializovat");
 }
 
-std::optional<OdpovedHttp> Http::get(const std::string& adresa, std::chrono::milliseconds limit) {
+std::optional<OdpovedHttp> Http::posli(const PozadavekHttp& pozadavek) {
     CURL* curl = curl_.get();
     OdpovedHttp odpoved;
     curl_easy_reset(curl);
-    curl_easy_setopt(curl, CURLOPT_URL, adresa.c_str());
+    curl_easy_setopt(curl, CURLOPT_URL, pozadavek.adresa.c_str());
     curl_easy_setopt(curl, CURLOPT_USERAGENT, UA);
     curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
-    curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, static_cast<long>(limit.count()));
+    curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, static_cast<long>(pozadavek.limit.count()));
     curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
     curl_easy_setopt(curl, CURLOPT_ACCEPT_ENCODING, "");
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, pridejData);
     curl_easy_setopt(curl, CURLOPT_WRITEDATA, &odpoved.telo);
-    if (curl_easy_perform(curl) != CURLE_OK) return std::nullopt;
+
+    std::unique_ptr<curl_slist, UvolniSeznam> hlavicky;
+    for (const auto& h : pozadavek.hlavicky) {
+        curl_slist* novy = curl_slist_append(hlavicky.get(), h.c_str());
+        if (!novy) throw std::runtime_error("curl_slist_append selhal");
+        (void)hlavicky.release();
+        hlavicky.reset(novy);
+    }
+    if (hlavicky) curl_easy_setopt(curl, CURLOPT_HTTPHEADER, hlavicky.get());
+    if (pozadavek.telo) {
+        curl_easy_setopt(curl, CURLOPT_POSTFIELDS, pozadavek.telo->data());
+        curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE_LARGE, static_cast<curl_off_t>(pozadavek.telo->size()));
+    }
+    // s telem je to POST sam od sebe, jine metody (PUT, ...) se musi rict
+    if (pozadavek.metoda != "GET" && pozadavek.metoda != "POST") {
+        curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, pozadavek.metoda.c_str());
+    }
+
+    CURLcode vysledek = curl_easy_perform(curl);
+    // curl si drzi ukazatel na hlavicky, pred jejich uvolnenim ho smazat
+    curl_easy_setopt(curl, CURLOPT_HTTPHEADER, nullptr);
+    if (vysledek != CURLE_OK) return std::nullopt;
 
     curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &odpoved.kod);
     char* typ = nullptr;
     curl_easy_getinfo(curl, CURLINFO_CONTENT_TYPE, &typ);
     if (typ) odpoved.typ = typ;
     return odpoved;
+}
+
+std::optional<OdpovedHttp> Http::get(const std::string& adresa, std::chrono::milliseconds limit) {
+    return posli({.adresa = adresa, .limit = limit});
 }
 
 std::string Http::zakoduj(const std::string& text) {
@@ -688,6 +752,117 @@ std::vector<Pisnicka> nactiPlaylist(const fs::path& soubor) {
 void ulozPlaylist(const fs::path& soubor, const std::vector<Pisnicka>& playlist) {
     json data = playlist;
     zapisSoubor(soubor, data.dump(2, ' ', false, json::error_handler_t::replace));
+}
+
+// ========== server ==========
+
+// Sdileny seznam pisnicek na serveru (server/seznam-server.js):
+// GET /pisnicky vrati pole zaznamu, POST /pisnicky prijme pole a uz ulozene
+// (stejne id nebo soubor bez ohledu na velikost pismen) tise preskoci.
+
+struct ZaznamServeru {
+    Pisnicka pisnicka{};
+    std::string soubor{};  // "Interpret - Nazev.mp3", klic pro porovnani
+    std::string odkud{};   // "spotify" / "local"
+    std::string pridal{};  // doplnuje server
+};
+
+// server neodpovida nebo vratil nesmysl; volajici vypise varovani a pokracuje
+class ChybaServeru : public std::runtime_error {
+public:
+    using std::runtime_error::runtime_error;
+};
+
+// klic pro porovnani nazvu souboru, stejne jako na serveru
+std::string klicSouboru(std::string_view soubor) {
+    return maleZnaky(soubor);
+}
+
+// nazev souboru ze serveru musi byt obycejne jmeno v jedne slozce
+// (zadne "../", "/"), jinak by se zapisovalo mimo slozka_mp3
+bool platnyNazevSouboru(std::string_view soubor) {
+    return konciNaMp3(soubor) && soubor.size() > 4 && !soubor.starts_with('.')
+        && soubor.find('/') == std::string_view::npos && soubor.find('\0') == std::string_view::npos;
+}
+
+void to_json(json& j, const ZaznamServeru& z) {
+    j = z.pisnicka;
+    j["soubor"] = z.soubor;
+    j["odkud"] = z.odkud;
+}
+
+void from_json(const json& j, ZaznamServeru& z) {
+    z.pisnicka = j.get<Pisnicka>();
+    z.soubor = hodnota<std::string>(j, {"soubor"}).value_or("");
+    z.odkud = hodnota<std::string>(j, {"odkud"}).value_or("");
+    z.pridal = hodnota<std::string>(j, {"pridal"}).value_or("");
+}
+
+class Server {
+public:
+    // adresa bez "/" na konci, napr. "http://100.64.0.1:3456"
+    Server(Http& http, std::string adresa, std::string token)
+        : http_(http), adresa_(std::move(adresa)), token_(std::move(token)) {}
+
+    const std::string& adresa() const { return adresa_; }
+
+    // cely seznam; nedostupny server = ChybaServeru, spatny token = ChybaUzivatele
+    std::vector<ZaznamServeru> stahniSeznam();
+
+    // posle zaznamy jednim POSTem, vrati pocet opravdu pridanych
+    int nahraj(const std::vector<ZaznamServeru>& zaznamy);
+
+private:
+    json pozadavek(const std::string& metoda, std::optional<std::string> telo);
+
+    Http& http_;
+    std::string adresa_;
+    std::string token_;
+};
+
+json Server::pozadavek(const std::string& metoda, std::optional<std::string> telo) {
+    using namespace std::chrono_literals;
+    PozadavekHttp p{
+        .metoda = metoda,
+        .adresa = adresa_ + "/pisnicky",
+        .hlavicky = {"Authorization: Bearer " + token_},
+        .telo = std::move(telo),
+        .limit = 30s,
+    };
+    if (p.telo) p.hlavicky.push_back("Content-Type: application/json; charset=utf-8");
+
+    auto odpoved = http_.posli(p);
+    if (!odpoved) throw ChybaServeru(std::format("server {} neodpovídá", adresa_));
+    if (odpoved->kod == 401) {
+        throw ChybaUzivatele(std::format(
+            "Server {} odmítl token (401). Nastav platný token: {} --token TOKEN\n"
+            "Nový token vytvoří správce serveru: node seznam-server.js --novy-token JMÉNO",
+            adresa_, PROGRAM));
+    }
+    auto data = parsujJson(odpoved->telo);
+    if (odpoved->kod < 200 || odpoved->kod > 299) {
+        std::string duvod = data ? hodnota<std::string>(*data, {"chyba"}).value_or("") : "";
+        throw ChybaServeru(std::format("server {} vrátil {}{}", adresa_, odpoved->kod,
+                                       duvod.empty() ? "" : " (" + duvod + ")"));
+    }
+    if (!data) throw ChybaServeru(std::format("server {} nevrátil JSON", adresa_));
+    return std::move(*data);
+}
+
+std::vector<ZaznamServeru> Server::stahniSeznam() {
+    json data = pozadavek("GET", std::nullopt);
+    if (!data.is_array()) throw ChybaServeru(std::format("server {} nevrátil seznam písniček", adresa_));
+    std::vector<ZaznamServeru> zaznamy;
+    for (const json& polozka : data) {
+        if (polozka.is_object()) zaznamy.push_back(polozka.get<ZaznamServeru>());
+    }
+    return zaznamy;
+}
+
+int Server::nahraj(const std::vector<ZaznamServeru>& zaznamy) {
+    json telo = zaznamy;
+    json data = pozadavek("POST", telo.dump(-1, ' ', false, json::error_handler_t::replace));
+    return hodnota<int>(data, {"pridano"}).value_or(0);
 }
 
 // ========== preskakovane ==========
@@ -914,16 +1089,21 @@ std::vector<Pisnicka> nactiZeSpotify(Http& http, const std::vector<std::string>&
 // ========== youtube ==========
 
 // najde pisnicku na YouTube a stahne ji pres yt-dlp do slozky jako
-// "<jmenoSouboru>.mp3"; vrati cestu k souboru, nebo nullopt (duvod vypise)
-std::optional<fs::path> stahniMp3(const Pisnicka& p, const fs::path& slozka) {
-    std::string jmeno = jmenoSouboru(p);
-    fs::path cil = slozka / (jmeno + ".mp3");
+// "<jmenoSouboru>.mp3", nebo presne pod jmenem soubor (vcetne pripony,
+// pisnicky ze serveru); vrati cestu k souboru, nebo nullopt (duvod vypise)
+std::optional<fs::path> stahniMp3(const Pisnicka& p, const fs::path& slozka,
+                                  const std::optional<std::string>& soubor = std::nullopt) {
+    std::string jmeno = soubor ? bezMp3(*soubor) : jmenoSouboru(p);
+    fs::path cil = slozka / (soubor ? *soubor : jmeno + ".mp3");
+    fs::path stazeny = slozka / (jmeno + ".mp3");  // yt-dlp dava priponu vzdy malymi
 
     // % je v sablone nazvu yt-dlp specialni znak, %% je obycejne %
     std::string sablona = nahradVse((slozka / jmeno).string(), "%", "%%") + ".%(ext)s";
+    // bez interpreta (rucne pridane pisnicky bez " - ") jen podle nazvu
+    std::string hledat = p.interpret.empty() ? p.nazev : p.interpret + " - " + p.nazev;
 
     VysledekProcesu v = spust("yt-dlp", {
-        std::format("ytsearch1:{} - {} audio", p.interpret, p.nazev),
+        std::format("ytsearch1:{} audio", hledat),
         "--extract-audio",
         "--audio-format", "mp3",
         "--audio-quality", "192K",
@@ -938,6 +1118,15 @@ std::optional<fs::path> stahniMp3(const Pisnicka& p, const fs::path& slozka) {
         if (duvod.empty()) duvod = std::format("yt-dlp skončil s kódem {}", v.kod);
         vypis("nepodařilo se stáhnout: {}", duvod);
         return std::nullopt;
+    }
+    // napr. "Pisnicka.MP3" ze serveru: yt-dlp ulozi "Pisnicka.mp3"
+    if (stazeny != cil && jeSoubor(stazeny)) {
+        std::error_code chyba;
+        fs::rename(stazeny, cil, chyba);
+        if (chyba) {
+            vypis("nepodařilo se přejmenovat na {}: {}", cil.filename().string(), chyba.message());
+            return std::nullopt;
+        }
     }
     if (!jeSoubor(cil)) return std::nullopt;
     return cil;
@@ -1525,6 +1714,9 @@ struct Volby {
     bool vynutit = false;      // -f, --force
     bool ulozitCover = false;  // --save-cover
     double minShoda = 0.75;    // --min-score
+    bool server = false;       // --server
+    std::optional<std::string> serverUrl;  // --server-url
+    std::optional<std::string> token;      // --token
     std::vector<std::string> slozky;     // -d, --dir
     std::vector<std::string> pisnicky;   // -s, --pisnicka
     std::vector<std::string> preskocit;  // -x, --preskocit
@@ -1539,7 +1731,7 @@ public:
 namespace {
 
 // hodnoty pro dlouhe prepinace bez kratke varianty
-enum : int { OTAGOVAT = 1000, SAVE_COVER, MIN_SCORE };
+enum : int { OTAGOVAT = 1000, SAVE_COVER, MIN_SCORE, SERVER, SERVER_URL, TOKEN };
 
 constexpr option DLOUHE[] = {
     {"help", no_argument, nullptr, 'h'},
@@ -1551,6 +1743,9 @@ constexpr option DLOUHE[] = {
     {"force", no_argument, nullptr, 'f'},
     {"save-cover", no_argument, nullptr, SAVE_COVER},
     {"min-score", required_argument, nullptr, MIN_SCORE},
+    {"server", no_argument, nullptr, SERVER},
+    {"server-url", required_argument, nullptr, SERVER_URL},
+    {"token", required_argument, nullptr, TOKEN},
     {nullptr, 0, nullptr, 0},
 };
 
@@ -1615,6 +1810,9 @@ Volby nactiPrepinace(int argc, char** argv) {
             case 'f': v.vynutit = true; break;
             case SAVE_COVER: v.ulozitCover = true; break;
             case MIN_SCORE: v.minShoda = nactiMinShodu(optarg); break;
+            case SERVER: v.server = true; break;
+            case SERVER_URL: v.serverUrl = optarg; break;
+            case TOKEN: v.token = optarg; break;
         }
     }
     v.volneArgumenty.assign(argv + optind, argv + argc);
@@ -1642,12 +1840,20 @@ Přepínače:
                            ve slozka_mp3.
   -x, --preskocit SOUBOR…  přidej soubory nebo vzory (*, ?) do seznamu
                            přeskakovaných a skonči
-  -n, --dry-run            jen vypiš, co by se stalo, nic nestahuj
+  -n, --dry-run            jen vypiš, co by se stalo (i co by se nahrálo
+                           na server a stáhlo z něj), nic nestahuj
                            ani nezapisuj
   -f, --force              přetaguj i soubory, které už mají album i cover
   --save-cover             ulož cover i jako "Soubor.jpg" vedle mp3
   --min-score ČÍSLO        minimální shoda pro přijetí výsledku hledání
                            (0-1, výchozí 0.75)
+
+Sdílený seznam na serveru:
+  --server                 navíc stáhni písničky, které jsou na serveru
+                           a ve slozka_mp3 chybí
+  --server-url URL         ulož adresu serveru do config.json a skonči
+                           (např. http://100.64.0.1:3456, "" = vypnout)
+  --token TOKEN            ulož svůj token do config.json a skonči
 
 Bez -d a -s:
   - načte playlisty a uloží jejich obsah do playlist.json
@@ -1655,6 +1861,12 @@ Bez -d a -s:
     "Interpret - Název.mp3" tam ještě není (složku tak můžeš sdílet
     mezi víc zařízeními, každé dotáhne jen to, co chybí)
   - každou nově staženou písničku hned otaguje
+  - je-li nastavený server: s --server stáhne a otaguje písničky ze
+    serveru, které ve složce chybí, a nakonec nahraje na server všechny
+    mp3 ze složky (jen kořen, ne podsložky), které tam ještě nejsou
+    (nedostupný server = jen varování)
+
+-d a -s se serveru nedotýkají.
 
 Tagování:
   Interpret a název se berou ze Spotify, když je písnička v playlistu (u -d
@@ -1680,7 +1892,8 @@ Co se zapíše do mp3 (ID3v2.3):
 Příklady:
   ./playlist-sync                   stáhni nové písničky a otaguj je
   ./playlist-sync --otagovat        navíc otaguj i ručně přidané
-  ./playlist-sync -n                jen ukaž, co by se stáhlo
+  ./playlist-sync -n                jen ukaž, co by se stáhlo a nahrálo
+  ./playlist-sync --server          stáhni i to, co přidali ostatní
   ./playlist-sync -d ~/Hudba        otaguj jinou složku, nic nestahuj
   ./playlist-sync -s faded          přetaguj jednu písničku
   ./playlist-sync -x "Alex G - *"   tyhle soubory příště přeskoč
@@ -1689,6 +1902,8 @@ Konfigurace ({}):
   playlist_url   URL playlistu/alba na Spotify, nebo pole URL. Spotify vrací
                  nejvýš 100 skladeb na playlist, větší je potřeba rozdělit.
   slozka_mp3     kam ukládat mp3, ~ = domovská složka
+  server         adresa serveru se sdíleným seznamem (nastav --server-url)
+  token          tvůj token pro server (nastav --token)
 
 Soubory vedle programu:
   playlist.json  poslední načtený obsah playlistů
@@ -1711,7 +1926,17 @@ namespace {
 struct Konfigurace {
     std::vector<std::string> playlisty;  // playlist_url: jedna URL nebo pole
     fs::path slozkaMp3;                  // slozka_mp3
+    std::optional<std::string> server;   // server: adresa sdileneho seznamu
+    std::optional<std::string> token;    // token: prihlaseni k serveru
 };
+
+// "100.64.0.1:3456/" -> "http://100.64.0.1:3456"; prazdna zustane prazdna
+std::string upravAdresuServeru(std::string_view adresa) {
+    std::string vysledek = orizni(adresa);
+    while (vysledek.ends_with('/')) vysledek.pop_back();
+    if (!vysledek.empty() && vysledek.find("://") == std::string::npos) vysledek = "http://" + vysledek;
+    return vysledek;
+}
 
 Konfigurace nactiKonfiguraci(const fs::path& soubor) {
     auto text = prectiSoubor(soubor);
@@ -1734,7 +1959,55 @@ Konfigurace nactiKonfiguraci(const fs::path& soubor) {
     for (const json& url : pole(*data, {"playlist_url"})) {
         if (url.is_string()) konfigurace.playlisty.push_back(url.get<std::string>());
     }
+
+    if (auto server = hodnota<std::string>(*data, {"server"})) {
+        konfigurace.server = neprazdny(upravAdresuServeru(*server));
+    }
+    if (auto token = hodnota<std::string>(*data, {"token"})) {
+        konfigurace.token = neprazdny(orizni(*token));
+    }
     return konfigurace;
+}
+
+// --server-url / --token: zapise server / token do config.json (ostatni klice
+// i jejich poradi zustanou); prazdna hodnota klic smaze
+void ulozNastaveniServeru(const fs::path& soubor, const Volby& volby) {
+    json data = json::object();
+    if (auto text = prectiSoubor(soubor)) {
+        auto nactena = parsujJson(*text);
+        if (!nactena || !nactena->is_object()) {
+            throw ChybaUzivatele(std::format("{} není platný JSON objekt.", soubor.string()));
+        }
+        data = std::move(*nactena);
+    }
+
+    std::string zkouska = volby.zkouska ? " (jen zkouška, nic se nezapsalo)" : "";
+    if (volby.serverUrl) {
+        std::string adresa = upravAdresuServeru(*volby.serverUrl);
+        if (adresa.empty()) {
+            data.erase("server");
+            vypis("Server odebrán z {}{}", soubor.string(), zkouska);
+        } else {
+            data["server"] = adresa;
+            vypis("Server {} uložen do {}{}", adresa, soubor.string(), zkouska);
+        }
+    }
+    if (volby.token) {
+        std::string token = orizni(*volby.token);
+        if (token.empty()) {
+            data.erase("token");
+            vypis("Token odebrán z {}{}", soubor.string(), zkouska);
+        } else {
+            data["token"] = token;
+            vypis("Token uložen do {}{}", soubor.string(), zkouska);
+        }
+    }
+    if (volby.zkouska) return;
+
+    zapisSoubor(soubor, data.dump(4, ' ', false, json::error_handler_t::replace) + "\n");
+    // v configu je token, cist ho smi jen vlastnik
+    std::error_code chyba;
+    fs::permissions(soubor, fs::perms::owner_read | fs::perms::owner_write, fs::perm_options::replace, chyba);
 }
 
 // -s: cesta k souboru nebo cast nazvu (bez diakritiky a velikosti pismen)
@@ -1780,9 +2053,10 @@ void jenTaguj(const Volby& volby, const std::vector<fs::path>& slozky, Tagovac& 
     }
 }
 
-// bezny beh: nacist playlisty a stahnout pisnicky, ktere ve slozce chybi
-void stahujZPlaylistu(const Volby& volby, const Konfigurace& konfigurace, Http& http, Tagovac& tagovac,
-                      Statistika& statistika) {
+// bezny beh: nacist playlisty a stahnout pisnicky, ktere ve slozce chybi;
+// vrati nacteny playlist
+std::vector<Pisnicka> stahujZPlaylistu(const Volby& volby, const Konfigurace& konfigurace, Http& http,
+                                       Tagovac& tagovac, Statistika& statistika) {
     if (konfigurace.playlisty.empty()) {
         throw std::runtime_error(std::format("V {} chybí playlist_url.", cesty::config().string()));
     }
@@ -1823,6 +2097,107 @@ void stahujZPlaylistu(const Volby& volby, const Konfigurace& konfigurace, Http& 
     if (volby.otagovat) {
         tagovac.otagujSoubory(predStazenim, playlist, volby.vynutit, SeznamPreskakovanych::nacti(cesty::preskocit()));
     }
+    return playlist;
+}
+
+// --server: stahne a otaguje pisnicky ze serveru, ktere ve slozce chybi,
+// presne pod jejich nazvem souboru; chyba jedne pisnicky = vypsat a pokracovat
+void stahniZeServeru(const Volby& volby, const fs::path& slozka, const std::vector<ZaznamServeru>& naServeru,
+                     Tagovac& tagovac, Statistika& statistika) {
+    std::set<std::string> veSlozce;
+    for (const auto& jmeno : jmenaVeSlozce(slozka)) veSlozce.insert(klicSouboru(jmeno));
+
+    std::vector<const ZaznamServeru*> chybi;
+    for (const auto& z : naServeru) {
+        if (!platnyNazevSouboru(z.soubor)) {
+            vypis("Přeskakuji záznam ze serveru se špatným názvem souboru: \"{}\"", z.soubor);
+            continue;
+        }
+        // insert = i dva zaznamy lisici se jen velikosti pismen stahnout jednou
+        if (veSlozce.insert(klicSouboru(z.soubor)).second) chybi.push_back(&z);
+    }
+    vypis("Ze serveru chybí ve složce: {}", chybi.size());
+
+    for (size_t i = 0; i < chybi.size(); i++) {
+        const ZaznamServeru& z = *chybi[i];
+        std::string poradi = std::format("[{}/{}]", i + 1, chybi.size());
+        std::string kdo = z.pridal.empty() ? "" : std::format(" (přidal {})", z.pridal);
+        if (volby.zkouska) {
+            vypis("{} Stáhl bych ze serveru: {}{}", poradi, z.soubor, kdo);
+            continue;
+        }
+        vypis("{} Stahuji ze serveru: {}{}", poradi, z.soubor, kdo);
+
+        // na YouTube se hleda podle interpreta a nazvu, kdyz chybi, tak z nazvu souboru
+        Pisnicka p = z.pisnicka;
+        if (p.nazev.empty()) {
+            Pisnicka zNazvu = pisnickaZNazvu(z.soubor);
+            p.nazev = std::move(zNazvu.nazev);
+            p.interpret = std::move(zNazvu.interpret);
+        }
+        try {
+            if (auto soubor = stahniMp3(p, slozka, z.soubor)) {
+                statistika.stazeno++;
+                tagovac.otaguj(*soubor, p);
+            }
+        } catch (const std::exception& e) {
+            vypis("    ! chyba: {}", e.what());
+        }
+    }
+}
+
+// posle na server jednim POSTem vsechna mp3 z korene slozky, ktera tam jeste
+// nejsou; pisnicka z playlistu jde s id a odkud "spotify", ostatni jako "local"
+void nahrajNaServer(const Volby& volby, const fs::path& slozka, Server& server,
+                    const std::vector<ZaznamServeru>& naServeru, const std::vector<Pisnicka>& playlist) {
+    std::set<std::string> soubory, ids;
+    for (const auto& z : naServeru) {
+        soubory.insert(klicSouboru(z.soubor));
+        if (z.pisnicka.spotifyId) ids.insert(*z.pisnicka.spotifyId);
+    }
+    std::unordered_map<std::string, const Pisnicka*> zPlaylistu;
+    for (const auto& p : playlist) zPlaylistu.insert_or_assign(jmenoSouboru(p) + ".mp3", &p);
+
+    std::vector<ZaznamServeru> nove;
+    for (const auto& jmeno : mp3VKoreni(slozka)) {
+        // soubor, ktery by ostatni zarizeni stejne neulozila (".skryty.mp3")
+        if (!platnyNazevSouboru(jmeno)) continue;
+        ZaznamServeru z{.soubor = jmeno};
+        if (auto it = zPlaylistu.find(jmeno); it != zPlaylistu.end()) {
+            z.pisnicka = *it->second;
+            z.odkud = "spotify";
+        } else {
+            z.pisnicka = pisnickaZNazvu(jmeno);
+            z.odkud = "local";
+        }
+        // server pozna duplicitu podle souboru i podle id, tak tady taky
+        const auto& id = z.pisnicka.spotifyId;
+        if (!soubory.insert(klicSouboru(jmeno)).second || (id && !ids.insert(*id).second)) continue;
+        nove.push_back(std::move(z));
+    }
+
+    vypis("Na serveru chybí lokálních písniček: {}", nove.size());
+    for (const auto& z : nove) {
+        vypis("  {} {} ({})", volby.zkouska ? "Nahrál bych:" : "Nahrávám:", z.soubor, z.odkud);
+    }
+    if (volby.zkouska || nove.empty()) return;
+    int pridano = server.nahraj(nove);
+    vypis("Nahráno na server: {}", pridano);
+}
+
+// sdileny seznam: nacist ho ze serveru, s --server stahnout chybejici
+// a nakonec nahrat lokalni; nedostupny server = jen varovani
+void synchronizujSeServerem(const Volby& volby, const Konfigurace& konfigurace, Server& server,
+                            const std::vector<Pisnicka>& playlist, Tagovac& tagovac, Statistika& statistika) {
+    vypis("\nSdílený seznam na {}", server.adresa());
+    try {
+        std::vector<ZaznamServeru> naServeru = server.stahniSeznam();
+        vypis("Písniček na serveru: {}", naServeru.size());
+        if (volby.server) stahniZeServeru(volby, konfigurace.slozkaMp3, naServeru, tagovac, statistika);
+        nahrajNaServer(volby, konfigurace.slozkaMp3, server, naServeru, playlist);
+    } catch (const ChybaServeru& e) {
+        vypis("Varování: {}. Se serverem se tentokrát nic nesynchronizovalo.", e.what());
+    }
 }
 
 void vypisShrnuti(const Statistika& s, bool jenTagovat, bool zkouska) {
@@ -1842,6 +2217,11 @@ void vypisShrnuti(const Statistika& s, bool jenTagovat, bool zkouska) {
 }
 
 void spust(const Volby& volby) {
+    if (volby.serverUrl || volby.token) {
+        ulozNastaveniServeru(cesty::config(), volby);
+        return;
+    }
+
     // -x a b c: prvni polozka je hodnota prepinace, dalsi jsou volne argumenty
     if (!volby.preskocit.empty()) {
         std::vector<std::string> polozky = volby.preskocit;
@@ -1854,12 +2234,32 @@ void spust(const Volby& volby) {
     std::vector<std::string> slozkyKTagovani = volby.slozky;
     slozkyKTagovani.insert(slozkyKTagovani.end(), volby.volneArgumenty.begin(), volby.volneArgumenty.end());
     bool jenTagovat = !slozkyKTagovani.empty() || !volby.pisnicky.empty();
+    if (jenTagovat && volby.server) {
+        throw ChybaUzivatele("--server nejde s -d ani -s, jen tagování se serveru nedotýká.");
+    }
 
     // config je potreba na stahovani, nebo kdyz se taguje bez -d (vychozi slozka)
     std::optional<Konfigurace> konfigurace;
     if (!jenTagovat || slozkyKTagovani.empty()) konfigurace = nactiKonfiguraci(cesty::config());
 
     Http http;
+    // server jen pri stahovani, -d a -s se ho nedotykaji
+    std::optional<Server> server;
+    if (!jenTagovat && konfigurace->server) {
+        if (!konfigurace->token) {
+            throw ChybaUzivatele(std::format("V {} je nastavený server, ale chybí token. Nastav ho: {} --token TOKEN",
+                                             cesty::config().string(), PROGRAM));
+        }
+        server.emplace(http, *konfigurace->server, *konfigurace->token);
+    }
+    if (volby.server && !server) {
+        throw ChybaUzivatele(std::format(
+            "--server potřebuje nastavený server. Nastav ho:\n"
+            "  {0} --server-url http://ADRESA:3456\n"
+            "  {0} --token TOKEN",
+            PROGRAM));
+    }
+
     Statistika statistika;
     Tagovac tagovac(http, statistika,
                     {.minShoda = volby.minShoda, .zkouska = volby.zkouska, .ulozitCover = volby.ulozitCover});
@@ -1873,7 +2273,8 @@ void spust(const Volby& volby) {
         }
         jenTaguj(volby, slozky, tagovac);
     } else {
-        stahujZPlaylistu(volby, *konfigurace, http, tagovac, statistika);
+        std::vector<Pisnicka> playlist = stahujZPlaylistu(volby, *konfigurace, http, tagovac, statistika);
+        if (server) synchronizujSeServerem(volby, *konfigurace, *server, playlist, tagovac, statistika);
     }
 
     vypisShrnuti(statistika, jenTagovat, volby.zkouska);

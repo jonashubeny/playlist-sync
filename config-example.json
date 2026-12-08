@@ -1,6 +1,8 @@
 {
     "playlist_url": [
-            "sem playlist url"
-        ],
-    "slozka_mp3": "~/Hudba/playlist"
+        "sem playlist url"
+    ],
+    "slozka_mp3": "~/Hudba/playlist",
+    "server": "http://100.x.y.z:3456",
+    "token": "sem tvůj token"
 }

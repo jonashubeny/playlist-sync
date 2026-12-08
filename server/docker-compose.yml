@@ -1,4 +1,5 @@
-# Na jonas-server:  cd server && docker compose up -d
+# Na jonas-serveru se spousti pres ./nasad.sh (zapise TAILSCALE_IP do .env
+# a pusti docker compose up -d), popis v README v casti "Server".
 services:
   seznam:
     image: node:22-alpine
@@ -8,8 +9,12 @@ services:
     command: node seznam-server.js
     environment:
       DATA_SLOZKA: /data
+    # z = SELinux stitek (Fedora apod.), jinde se ignoruje
     volumes:
-      - ./seznam-server.js:/app/seznam-server.js:ro
-      - ./data:/data
+      - ./seznam-server.js:/app/seznam-server.js:ro,z
+      - ./package.json:/app/package.json:ro,z
+      - ./data:/data:z
     ports:
-      - "3456:3456"
+      # jen na Tailscale IP serveru, z internetu ani z LAN neni videt
+      # (PORT v .env, vychozi 3456)
+      - "${TAILSCALE_IP:?chybí TAILSCALE_IP v server/.env, spusť ./nasad.sh}:${PORT:-3456}:3456"

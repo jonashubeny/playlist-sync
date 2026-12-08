@@ -43,6 +43,9 @@ Vyzkoušej v druhém terminálu:
     curl -H "Authorization: Bearer $TOKEN" $ADRESA/pisnicky
     curl -X POST -H "Authorization: Bearer $TOKEN" -d '[{"id":null,"nazev":"Stereoid","interpret":"Vypsana Fixa","delka":220,"soubor":"Vypsana Fixa - Stereoid.mp3","odkud":"local"}]' $ADRESA/pisnicky
 
+Klient proti tomuhle serveru (v kořeni projektu):
+    ./playlist-sync --server-url http://localhost:$PORT --token $TOKEN
+
 KONEC
 
 cd "$SLOZKA"
