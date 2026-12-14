@@ -126,8 +126,8 @@ krok 3 v issue), to dělá uživatel ručně.
 Na jonas-serveru běží jedna oficiální verze seznamu písniček. Každé zařízení
 při běžném spuštění nahraje na server všechny svoje lokální písničky, které
 tam ještě nejsou. Na požádání (`--server`) stáhne písničky, které jsou na
-serveru, ale lokálně chybí. Mazání zatím ne. Server má i jednoduchý web
-(viz níž).
+serveru, ale lokálně chybí. Mazat ze seznamu jde jen na webu (lokální
+soubory zůstanou). Server má i jednoduchý web (viz níž).
 
 ### Server (`server/seznam-server.js`)
 
@@ -138,7 +138,10 @@ serveru, ale lokálně chybí. Mazání zatím ne. Server má i jednoduchý web
 - `POST /pisnicky/odkaz` `{ soubor, odkaz }` nastaví / smaže (`null`, `""`)
   odkaz, odkud se písnička stahuje (jen http/https). `stahniZeServeru` ho
   předá `stahniMp3` místo hledání na YouTube. Na webu značka `odkaz` /
-  `bez odkazu` (bez alba v `alba.json`), `/?bez-odkazu`, editace na `/pisnicka`.
+  `bez odkazu` (bez alba v `alba.json`).
+- `GET /pisnicky/smazane` vrátí `[{ soubor, id }]` ze `smazane.json`
+  (smazané na webu). `POST /pisnicky` je bere jako už uložené, klient
+  (`Server::stahniSmazane`) je v `nahrajNaServer` nenabízí.
 - `POST /pisnicky` přijme **pole** písniček, ty už uložené (stejné `id` nebo
   `soubor` bez ohledu na velikost písmen) tiše přeskočí a vrátí
   `{ pridano, celkem }`. Duplicita není chyba.
@@ -151,8 +154,12 @@ serveru, ale lokálně chybí. Mazání zatím ne. Server má i jednoduchý web
   hodnotám od klienta v těchto polích nevěří.
 - Web (stejný soubor, HTML skládané na serveru, bez JS v prohlížeči): heslo
   `HESLO` z `server/.env` (bez něj je web vypnutý), relace v paměti
-  (cookie `relace`, `SameSite=Strict`). `/` = písničky po albech s obaly,
-  `/admin` = vytvoření tokenu a smazání uživatele. Alba dohledává
+  (cookie `relace`, `SameSite=Strict`). `/` = alba jako dlaždice (otočení
+  po najetí jen v CSS), `/?q=` hledání, `/album?id=` písničky alba
+  (`<details>` s odkazem a smazáním), `id=bez-alba` = neotagované,
+  `/admin` = vytvoření tokenu a smazání uživatele. Vzhled: jen CSS
+  v konstantě `CSS`, světlý i tmavý motiv, vlna na tlačítku přes
+  `radial-gradient` + `:active`. Alba dohledává
   `doplnAlba` na pozadí na Deezeru do `alba.json` (klíč = `klicSouboru`),
   API `/pisnicky` se to netýká.
 - Dostupný jen přes Tailscale: v `docker-compose.yml` publikovat port jen na
@@ -223,7 +230,7 @@ Pravidla:
 
 ### Mimo rozsah
 
-Mazání písniček (lokálně i na serveru, později s potvrzením), sync na flashku.
+Mazání lokálních souborů na zařízeních, sync na flashku.
 
 ### Hotovo, když
 

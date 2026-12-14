@@ -54,8 +54,9 @@ sequenceDiagram
 Opakované spuštění nic nezdvojí, server stejný soubor (bez ohledu na velikost
 písmen) ani stejné Spotify ID podruhé nepřidá. Když server neodpovídá,
 vypíše se jen varování a všechno ostatní proběhne normálně. Když server
-odmítne token, program skončí s návodem, jak nastavit nový. Mazání zatím
-není: smazaný soubor se s `--server` stáhne znovu.
+odmítne token, program skončí s návodem, jak nastavit nový. Soubor smazaný
+jen ze složky se s `--server` stáhne znovu. Ze seznamu jde písnička smazat na
+webu (viz níž), zařízení ji pak už nenahrají ani nestáhnou.
 
 ## Odkaz, odkud se písnička stahuje
 
@@ -117,7 +118,8 @@ Další uživatel kdykoli později (bez restartu), přes web (viz níž) nebo:
 
 Data jsou v `server/data/` na serveru: `seznam.json` (seznam písniček),
 `tokeny.json` (SHA-256 hashe tokenů → jméno, samotné tokeny se
-neukládají) a `alba.json` (alba a obaly pro web). Uživatele odebereš na webu,
+neukládají), `alba.json` (alba a obaly pro web) a `smazane.json` (písničky
+smazané na webu, ty se už znovu nepřidají). Uživatele odebereš na webu,
 nebo smazáním jeho řádku přes `sudo nano server/data/tokeny.json` (soubory
 vytváří kontejner jako root).
 
@@ -126,24 +128,36 @@ vytváří kontejner jako root).
 Na adrese serveru (`http://100.x.y.z:3456`, taky jen přes Tailscale) je
 po přihlášení heslem:
 
-- **Písničky**: celý seznam seřazený po albech, s obaly. U písničky se
-  zeleně ukazuje `odkaz` (vede na něj), oranžově `bez odkazu` u písniček
-  bez alba (Deezer je nezná, takže se neotagují a na YouTube se hledají jen
-  podle názvu), které odkaz nemají. Odkaz „Bez alba a bez odkazu: N“ nahoře
-  ukáže jen ty. Nastavit odkaz jde u každé písničky. Kliknutím na název se otevře detail, kde jde odkaz nastavit
-  nebo smazat (prázdné pole).
+- **Alba**: všechna alba jako dlaždice s obaly. Po najetí myší se dlaždice
+  otočí a ukáže počet písniček, kdo je přidal a kdy naposledy. Kliknutím se
+  otevře album se seznamem písniček. Písnička se kliknutím rozbalí: údaje,
+  pole na odkaz (prázdné = smazat) a „Smazat ze seznamu…“ (s potvrzením).
+  U písničky se zeleně ukazuje `odkaz`, oranžově `bez odkazu` u písniček
+  bez alba, které odkaz nemají.
+- **Neotagované** (v menu s počtem, první dlaždice): písničky bez alba.
+  Deezer je nezná, takže se na zařízeních neotagují a na YouTube se hledají
+  jen podle názvu. Ty bez odkazu jsou nahoře.
+- **Hledání** v hlavičce: podle názvu písničky, alba i interpreta, na
+  diakritice a velikosti písmen nezáleží. Ukáže odpovídající alba
+  i písničky (ty jde rovnou upravit).
 - **Uživatelé**: vytvoření tokenu (zobrazí se jednou) a smazání uživatele.
   Smazání zneplatní všechny jeho tokeny, jeho písničky v seznamu zůstanou.
+
+Smazání odebere písničku ze seznamu a zapíše ji do `smazane.json`. Server
+ji pak už nepřidá, ani když ji zařízení, které ji má ve složce, zkusí
+nahrát (klient se smazané ptá přes `GET /pisnicky/smazane` a nenabízí je),
+a s `--server` se nikam nestáhne. Soubory na zařízeních zůstanou. Vrátit
+smazanou písničku jde jen ručně, smazáním jejího řádku v `smazane.json`.
 
 Web je vypnutý, dokud nenastavíš heslo. Do `server/.env` přidej řádek
 `HESLO=...` a spusť znovu `./server/nasad.sh`. Přihlášení vydrží 30 dní,
 restart serveru všechny odhlásí.
 
 Alba a obaly server dohledává na pozadí na Deezeru (první výsledek pro
-`Interpret Název`), takže nově přidané písničky chvíli patří pod
-„Neznámé album“. Bere první shodu, takže písnička občas skončí na
+`Interpret Název`), takže nově přidané písničky chvíli patří mezi
+neotagované. Bere první shodu, takže písnička občas skončí na
 kompilaci nebo soundtracku místo původního alba. Co Deezer nenajde, zůstane
-pod „Neznámé album“ natrvalo. Hledání znovu spustíš smazáním
+mezi neotagovanými natrvalo. Hledání znovu spustíš smazáním
 `server/data/alba.json`. Obaly načítá prohlížeč přímo z Deezeru.
 
 ## API
@@ -157,6 +171,8 @@ Všechny požadavky potřebují `Authorization: Bearer <token>`, jinak `401`.
 - `POST /pisnicky/odkaz`: `{ "soubor": "...", "odkaz": "https://..." }`
   nastaví odkaz (jen `http://` a `https://`), `null` nebo `""` ho smaže.
   Vrátí `{ soubor, odkaz }`, neznámý soubor `404`, špatný odkaz `400`.
+- `GET /pisnicky/smazane`: `[{ "soubor": "...", "id": null }]`, písničky
+  smazané na webu. `POST /pisnicky` je tiše přeskakuje.
 
 ```json
 {

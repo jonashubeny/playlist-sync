@@ -760,6 +760,7 @@ void ulozPlaylist(const fs::path& soubor, const std::vector<Pisnicka>& playlist)
 // GET /pisnicky vrati pole zaznamu, POST /pisnicky prijme pole a uz ulozene
 // (stejne id nebo soubor bez ohledu na velikost pismen) tise preskoci.
 // POST /pisnicky/odkaz { soubor, odkaz } nastavi odkaz, odkud se stahuje.
+// GET /pisnicky/smazane vrati [{ soubor, id }] smazane na webu.
 
 struct ZaznamServeru {
     Pisnicka pisnicka{};
@@ -815,6 +816,10 @@ public:
     // cely seznam; nedostupny server = ChybaServeru, spatny token = ChybaUzivatele
     std::vector<ZaznamServeru> stahniSeznam();
 
+    // pisnicky smazane na webu (jen soubor a id), ty se nenahravaji;
+    // starsi server bez /pisnicky/smazane = prazdny seznam
+    std::vector<ZaznamServeru> stahniSmazane();
+
     // posle zaznamy jednim POSTem, vrati pocet opravdu pridanych
     int nahraj(const std::vector<ZaznamServeru>& zaznamy);
 
@@ -862,6 +867,20 @@ std::vector<ZaznamServeru> Server::stahniSeznam() {
     json data = pozadavek("GET", "/pisnicky", std::nullopt);
     if (!data.is_array()) throw ChybaServeru(std::format("server {} nevrátil seznam písniček", adresa_));
     std::vector<ZaznamServeru> zaznamy;
+    for (const json& polozka : data) {
+        if (polozka.is_object()) zaznamy.push_back(polozka.get<ZaznamServeru>());
+    }
+    return zaznamy;
+}
+
+std::vector<ZaznamServeru> Server::stahniSmazane() {
+    std::vector<ZaznamServeru> zaznamy;
+    json data;
+    try {
+        data = pozadavek("GET", "/pisnicky/smazane", std::nullopt);
+    } catch (const ChybaServeru&) {
+        return zaznamy;
+    }
     for (const json& polozka : data) {
         if (polozka.is_object()) zaznamy.push_back(polozka.get<ZaznamServeru>());
     }
@@ -2192,13 +2211,17 @@ void stahniZeServeru(const Volby& volby, const fs::path& slozka, const std::vect
 }
 
 // posle na server jednim POSTem vsechna mp3 z korene slozky, ktera tam jeste
-// nejsou; pisnicka z playlistu jde s id a odkud "spotify", ostatni jako "local"
+// nejsou a nebyla na webu smazana; pisnicka z playlistu jde s id a odkud
+// "spotify", ostatni jako "local"
 void nahrajNaServer(const Volby& volby, const fs::path& slozka, Server& server,
                     const std::vector<ZaznamServeru>& naServeru, const std::vector<Pisnicka>& playlist) {
     std::set<std::string> soubory, ids;
-    for (const auto& z : naServeru) {
-        soubory.insert(klicSouboru(z.soubor));
-        if (z.pisnicka.spotifyId) ids.insert(*z.pisnicka.spotifyId);
+    const std::vector<ZaznamServeru> smazane = server.stahniSmazane();
+    for (const auto* seznam : {&naServeru, &smazane}) {
+        for (const auto& z : *seznam) {
+            soubory.insert(klicSouboru(z.soubor));
+            if (z.pisnicka.spotifyId) ids.insert(*z.pisnicka.spotifyId);
+        }
     }
     std::unordered_map<std::string, const Pisnicka*> zPlaylistu;
     for (const auto& p : playlist) zPlaylistu.insert_or_assign(jmenoSouboru(p) + ".mp3", &p);
