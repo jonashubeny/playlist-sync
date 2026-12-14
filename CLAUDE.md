@@ -135,6 +135,10 @@ serveru, ale lokálně chybí. Mazání zatím ne. Server má i jednoduchý web
 - „Databáze“ je `seznam.json` v `DATA_SLOZKA`, zápis přes `.tmp` + `rename`,
   požadavky se zpracovávají ve frontě jeden po druhém.
 - `GET /pisnicky` vrátí celý seznam.
+- `POST /pisnicky/odkaz` `{ soubor, odkaz }` nastaví / smaže (`null`, `""`)
+  odkaz, odkud se písnička stahuje (jen http/https). `stahniZeServeru` ho
+  předá `stahniMp3` místo hledání na YouTube. Na webu značka `odkaz` /
+  `bez odkazu` (ručně přidané), `/?bez-odkazu`, editace na `/pisnicka`.
 - `POST /pisnicky` přijme **pole** písniček, ty už uložené (stejné `id` nebo
   `soubor` bez ohledu na velikost písmen) tiše přeskočí a vrátí
   `{ pridano, celkem }`. Duplicita není chyba.
@@ -165,6 +169,7 @@ Záznam v `seznam.json` (české klíče jako v `playlist.json`):
     "delka": 220,
     "soubor": "Vypsana Fixa - Stereoid.mp3",
     "odkud": "spotify",
+    "odkaz": null,
     "pridano": "2026-11-05T10:00:00.000Z",
     "pridal": "jonas"
 }
@@ -183,6 +188,7 @@ Přepínače:
 | *(bez přepínačů)* | stáhne nové ze Spotify a pak nahraje lokální písničky na server, když je server nastavený |
 | `--server` | navíc stáhne písničky, které jsou na serveru a lokálně chybí |
 | `-n`, `--dry-run` | jen vypíše, co by se nahrálo / stáhlo |
+| `--odkaz SOUBOR URL` | nastaví na serveru odkaz (`POST /pisnicky/odkaz`), `""` smaže, a skončí |
 
 Pořadí běžného běhu:
 

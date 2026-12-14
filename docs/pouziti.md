@@ -48,6 +48,7 @@ flowchart TD
 | `--server` | navíc stáhne písničky, které jsou na serveru a ve `slozka_mp3` chybí |
 | `--server-url URL` | uloží adresu serveru do `config.json` a skončí (`""` = vypnout) |
 | `--token TOKEN` | uloží tvůj token do `config.json` a skončí |
+| `--odkaz SOUBOR URL` | nastaví na serveru odkaz, odkud se písnička stahuje (YouTube apod.), a skončí. Ostatní zařízení ji pak s `--server` stáhnou z odkazu místo hledání. `SOUBOR` jako u `-s`, `URL ""` odkaz smaže. Viz [server](server.md#odkaz-odkud-se-písnička-stahuje). |
 
 Krátké přepínače jde spojovat (`-nf` = `-n -f`) a hodnotu napsat i jako
 `--dir=SLOŽKA`. Slova bez přepínače se berou jako další složky pro `-d`.

@@ -42,7 +42,8 @@ sequenceDiagram
 1. Po stažení ze Spotify si program načte seznam ze serveru.
 2. S `--server` stáhne a otaguje písničky, které jsou na serveru, ale ve
    `slozka_mp3` chybí. Uloží je **přesně pod stejným názvem souboru**, takže
-   se příště nestahují znovu. Na YouTube hledá podle `Interpret - Název`,
+   se příště nestahují znovu. Má-li písnička na serveru **odkaz** (viz níž),
+   stáhne přímo ten. Jinak hledá na YouTube podle `Interpret - Název`,
    u souborů bez ` - ` v názvu jen podle názvu (tam se občas trefí špatné
    video).
 3. Nakonec nahraje na server všechny `.mp3` z kořene `slozka_mp3` (ne
@@ -55,6 +56,26 @@ písmen) ani stejné Spotify ID podruhé nepřidá. Když server neodpovídá,
 vypíše se jen varování a všechno ostatní proběhne normálně. Když server
 odmítne token, program skončí s návodem, jak nastavit nový. Mazání zatím
 není: smazaný soubor se s `--server` stáhne znovu.
+
+## Odkaz, odkud se písnička stahuje
+
+Ručně přidané písničky (třeba z YouTube, nejsou na Spotify) se na ostatních
+zařízeních hledají jen podle názvu souboru, takže se může stáhnout jiné video.
+Proto jde písničce na serveru nastavit odkaz a ostatní zařízení s `--server`
+pak stáhnou přesně ten:
+
+```bash
+./playlist-sync --odkaz speedy https://www.youtube.com/watch?v=...
+./playlist-sync --odkaz "Mnaga a Zdorp - Speedy Gonzales.mp3" ""   # odkaz smazat
+```
+
+Písnička se vybere stejně jako u `-s`: přesný název souboru (i s cestou),
+nebo část názvu, na diakritice a velikosti písmen nezáleží. Když odpovídá
+víc písničkám, program je vypíše a nic nezmění. Jde to i na webu (viz níž).
+
+Odkaz platí jen pro stahování. Na zařízeních, kde už písnička je, se nic
+nezmění. Když se tam dřív stáhlo špatné video, smaž soubor a spusť
+`--server`.
 
 ## Nasazení serveru
 
@@ -105,7 +126,11 @@ vytváří kontejner jako root).
 Na adrese serveru (`http://100.x.y.z:3456`, taky jen přes Tailscale) je
 po přihlášení heslem:
 
-- **Písničky**: celý seznam seřazený po albech, s obaly.
+- **Písničky**: celý seznam seřazený po albech, s obaly. U písničky se
+  zeleně ukazuje `odkaz` (vede na něj), oranžově `bez odkazu` u ručně
+  přidaných, které odkaz nemají. Odkaz „Ručně přidané bez odkazu: N“ nahoře
+  ukáže jen ty. Kliknutím na název se otevře detail, kde jde odkaz nastavit
+  nebo smazat (prázdné pole).
 - **Uživatelé**: vytvoření tokenu (zobrazí se jednou) a smazání uživatele.
   Smazání zneplatní všechny jeho tokeny, jeho písničky v seznamu zůstanou.
 
@@ -128,6 +153,9 @@ Všechny požadavky potřebují `Authorization: Bearer <token>`, jinak `401`.
 - `POST /pisnicky`: pole písniček. Uložené (stejné `id` nebo `soubor` bez
   ohledu na velikost písmen) přeskočí, vrátí `{ "pridano": 1, "celkem": 42 }`.
   `pridano` (čas) a `pridal` (jméno podle tokenu) doplní server.
+- `POST /pisnicky/odkaz`: `{ "soubor": "...", "odkaz": "https://..." }`
+  nastaví odkaz (jen `http://` a `https://`), `null` nebo `""` ho smaže.
+  Vrátí `{ soubor, odkaz }`, neznámý soubor `404`, špatný odkaz `400`.
 
 ```json
 {
@@ -137,6 +165,7 @@ Všechny požadavky potřebují `Authorization: Bearer <token>`, jinak `401`.
     "delka": 220,
     "soubor": "Vypsana Fixa - Stereoid.mp3",
     "odkud": "spotify",
+    "odkaz": null,
     "pridano": "2026-11-05T10:00:00.000Z",
     "pridal": "jonas"
 }

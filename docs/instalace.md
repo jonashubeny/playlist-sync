@@ -90,7 +90,9 @@ a uprav `config.json`:
 
 - `playlist_url`: jedna URL, nebo pole URL playlistů či alb. Spotify vrací
   nejvýš 100 skladeb na playlist, takže větší playlist rozděl na víc menších.
-  Za poslední URL v poli nesmí být čárka.
+  Za poslední URL v poli nesmí být čárka. Když je `playlist_url` prázdné
+  (`""` nebo `[]`) nebo chybí a je nastavený server, Spotify se přeskočí
+  a program se jen synchronizuje se serverem.
 - `slozka_mp3`: kam se ukládají mp3, `~` znamená domovskou složku.
 - `server`, `token`: nepovinné, viz [Sdílený seznam na serveru](server.md).
   Nastavují se přepínači, ruční úprava není potřeba:

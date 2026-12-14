@@ -12,9 +12,13 @@
 // API (Authorization: Bearer <token>):
 //   GET  /pisnicky          -> celý seznam (pole písniček)
 //   POST /pisnicky  [ ... ] -> přidá písničky, které v seznamu ještě nejsou
+//   POST /pisnicky/odkaz { soubor, odkaz } -> nastaví odkaz, odkud se písnička
+//        stahuje (YouTube apod.), null nebo "" odkaz smaže
 //
 // Web (přihlášení heslem):
-//   /       písničky po albech s obaly (alba dohledaná na Deezeru, alba.json)
+//   /       písničky po albech s obaly (alba dohledaná na Deezeru, alba.json),
+//           /?bez-odkazu jen ručně přidané bez odkazu
+//   /pisnicka?soubor=...  detail písničky, nastavení odkazu
 //   /admin  tokeny uživatelů: vytvořit, smazat
 
 import { createServer } from "node:http";
@@ -91,6 +95,36 @@ function platnySoubor(soubor) {
         && !soubor.includes("\0");
 }
 
+// odkaz, odkud se pisnicka stahuje: jen http(s) adresa, klient ji preda yt-dlp
+function platnyOdkaz(odkaz) {
+    if (typeof odkaz !== "string" || odkaz.length > 2000) return false;
+    try {
+        const url = new URL(odkaz);
+        return url.protocol === "https:" || url.protocol === "http:";
+    } catch {
+        return false;
+    }
+}
+
+function najdiPisnicku(seznam, soubor) {
+    if (typeof soubor !== "string") return null;
+    return seznam.find((p) => klicSouboru(p.soubor) === klicSouboru(soubor)) ?? null;
+}
+
+// nastavi nebo smaze (null, "") odkaz pisnicky a ulozi seznam;
+// vrati null, nebo chybu { kod, chyba } (kod jako HTTP status)
+async function nastavOdkaz(soubor, odkaz, uzivatel) {
+    const novy = typeof odkaz === "string" ? odkaz.trim() : odkaz;
+    if (novy && !platnyOdkaz(novy)) return { kod: 400, chyba: "odkaz musí být adresa http:// nebo https://" };
+    const seznam = await nactiSeznam();
+    const p = najdiPisnicku(seznam, soubor);
+    if (!p) return { kod: 404, chyba: "písnička v seznamu není" };
+    p.odkaz = novy || null;
+    await ulozJson(SEZNAM_JSON, seznam);
+    console.log(`Odkaz ${p.soubor}: ${p.odkaz ?? "smazán"} (${uzivatel})`);
+    return null;
+}
+
 function pridej(seznam, nove, uzivatel) {
     // jeden cas pro cely POST
     const ted = new Date().toISOString();
@@ -111,6 +145,7 @@ function pridej(seznam, nove, uzivatel) {
             delka: p.delka ?? null,
             soubor: p.soubor,
             odkud: p.odkud ?? null,
+            odkaz: platnyOdkaz(p.odkaz) ? p.odkaz : null,
             pridano: ted,
             pridal: uzivatel,
         };
@@ -210,6 +245,13 @@ nav form { margin-left: auto; }
 .album h2 { font-size: 1rem; margin: 0 0 .25rem; }
 .album ul { margin: 0; padding: 0; list-style: none; }
 .sedy { color: #777; }
+.album li a { color: inherit; text-decoration: none; }
+.album li a:hover { text-decoration: underline; }
+.znacka { font-size: .8rem; padding: 0 .35rem; border-radius: .25rem; white-space: nowrap; }
+.ma-odkaz { background: #d8f0d8; color: #1b5e20; }
+.bez-odkazu { background: #fde2c8; color: #8a4500; }
+.chyba { color: #b00020; }
+input[type=url] { width: 100%; box-sizing: border-box; }
 td, th { text-align: left; padding: .25rem 1rem .25rem 0; }
 code { background: #eee; padding: .25rem; word-break: break-all; }
 </style>
@@ -231,12 +273,33 @@ ${chyba ? `<p>${h(chyba)}</p>` : ""}
 </form>`, false);
 }
 
-async function strankaPisnicek() {
+// rucne pridana pisnicka bez odkazu se na dalsich zarizenich hleda na YouTube
+// jen podle nazvu souboru, muze se stahnout neco jineho
+const chybiOdkaz = (p) => !p.odkaz && p.odkud !== "spotify";
+
+function znackaOdkazu(p) {
+    if (p.odkaz) return `<a class="znacka ma-odkaz" href="${h(p.odkaz)}" rel="noreferrer" title="${h(p.odkaz)}">odkaz</a>`;
+    if (chybiOdkaz(p)) return `<span class="znacka bez-odkazu" title="Stáhne se podle názvu z YouTube hledání">bez odkazu</span>`;
+    return "";
+}
+
+const adresaPisnicky = (p, zpet) =>
+    "/pisnicka?" + new URLSearchParams({ soubor: p.soubor, zpet }).toString();
+
+// kam se vratit po ulozeni odkazu: jen stranka s pisnickami
+function platnyZpet(zpet) {
+    return zpet === "/?bez-odkazu" ? zpet : "/";
+}
+
+async function strankaPisnicek(jenBezOdkazu) {
     const seznam = await nactiSeznam();
     const alba = await nactiJson(ALBA_JSON, {});
+    const bezOdkazu = seznam.filter(chybiOdkaz).length;
+    const zobrazene = jenBezOdkazu ? seznam.filter(chybiOdkaz) : seznam;
+    const zpet = jenBezOdkazu ? "/?bez-odkazu" : "/";
 
     const skupiny = new Map();  // albumId -> { album, obal, pisnicky }
-    for (const p of seznam) {
+    for (const p of zobrazene) {
         const a = alba[klicSouboru(p.soubor)] ?? {};
         const klic = a.albumId ?? "";
         if (!skupiny.has(klic)) skupiny.set(klic, { album: a.album, obal: a.obal, pisnicky: [] });
@@ -253,11 +316,44 @@ async function strankaPisnicek() {
         s.pisnicky.sort((a, b) => razeni(nazevPisnicky(a), nazevPisnicky(b)));
         const obal = s.obal ? `<img src="${h(s.obal)}" alt="" loading="lazy">` : `<div class="obal"></div>`;
         const pisnicky = s.pisnicky.map((p) =>
-            `<li>${h(nazevPisnicky(p))} <span class="sedy">${h(p.interpret)}</span></li>`).join("\n");
+            `<li><a href="${h(adresaPisnicky(p, zpet))}">${h(nazevPisnicky(p))}</a> <span class="sedy">${h(p.interpret)}</span> ${znackaOdkazu(p)}</li>`).join("\n");
         return `<div class="album">${obal}<div><h2>${h(s.album ?? "Neznámé album")}</h2><ul>${pisnicky}</ul></div></div>`;
     }).join("\n");
 
-    return stranka("Písničky", `<h1>Písničky <span class="sedy">(${seznam.length})</span></h1>\n${html}`);
+    const filtr = jenBezOdkazu
+        ? `<p>Ručně přidané bez odkazu: ${bezOdkazu}. <a href="/">Zobrazit všechny</a></p>`
+        : `<p><a href="/?bez-odkazu">Ručně přidané bez odkazu: ${bezOdkazu}</a></p>`;
+    return stranka("Písničky", `<h1>Písničky <span class="sedy">(${seznam.length})</span></h1>\n${filtr}\n${html}`);
+}
+
+async function strankaPisnicky(soubor, zpet, chyba = "") {
+    const p = najdiPisnicku(await nactiSeznam(), soubor);
+    if (!p) return null;
+    const radek = (nazev, hodnota) => hodnota ? `<tr><th>${nazev}</th><td>${h(hodnota)}</td></tr>` : "";
+    const odkaz = p.odkaz
+        ? `<p>Odkaz: <a href="${h(p.odkaz)}" rel="noreferrer">${h(p.odkaz)}</a></p>`
+        : `<p>${chybiOdkaz(p) ? `<span class="znacka bez-odkazu">bez odkazu</span> ` : ""}Odkaz není nastavený,
+ostatní zařízení písničku hledají na YouTube podle názvu.</p>`;
+    return stranka(p.soubor, `
+<p><a href="${h(zpet)}">← zpět</a></p>
+<h1>${h(p.nazev ?? p.soubor)}</h1>
+<table>
+${radek("Interpret", p.interpret)}
+${radek("Soubor", p.soubor)}
+${radek("Odkud", p.odkud === "spotify" ? "Spotify" : "ručně přidaná")}
+${radek("Přidal", p.pridal)}
+${radek("Přidáno", p.pridano && new Date(p.pridano).toLocaleString("cs-CZ"))}
+</table>
+${odkaz}
+${chyba ? `<p class="chyba">${h(chyba)}</p>` : ""}
+<form method="post" action="/pisnicka">
+<input type="hidden" name="soubor" value="${h(p.soubor)}">
+<input type="hidden" name="zpet" value="${h(zpet)}">
+<p><input type="url" name="odkaz" value="${h(p.odkaz ?? "")}" placeholder="https://www.youtube.com/watch?v=..."></p>
+<button>Uložit odkaz</button>
+</form>
+<p class="sedy">Odkaz platí pro stahování na ostatních zařízeních (<code>--server</code>).
+Prázdné pole odkaz smaže. Na zařízeních, kde už písnička je, se nic nezmění.</p>`);
 }
 
 async function strankaAdmin(novy = null) {
@@ -326,7 +422,29 @@ async function zpracujWeb(req, res, pathname) {
 
     if (pathname === "/" && req.method === "GET") {
         doplnAlba();
-        return odpovezHtml(res, 200, await strankaPisnicek());
+        const jenBezOdkazu = new URL(req.url, "http://localhost").searchParams.has("bez-odkazu");
+        return odpovezHtml(res, 200, await strankaPisnicek(jenBezOdkazu));
+    }
+
+    if (pathname === "/pisnicka" && req.method === "GET") {
+        const parametry = new URL(req.url, "http://localhost").searchParams;
+        const html = await strankaPisnicky(parametry.get("soubor"), platnyZpet(parametry.get("zpet")));
+        if (!html) return odpovezHtml(res, 404, stranka("Nenalezeno", "<p>Tahle písnička v seznamu není.</p>"));
+        return odpovezHtml(res, 200, html);
+    }
+
+    if (pathname === "/pisnicka" && req.method === "POST") {
+        const formular = new URLSearchParams(await prectiTelo(req));
+        const soubor = formular.get("soubor") ?? "";
+        const zpet = platnyZpet(formular.get("zpet"));
+        const chyba = await nastavOdkaz(soubor, formular.get("odkaz") ?? "", "web");
+        if (chyba) {
+            const html = await strankaPisnicky(soubor, zpet, chyba.chyba);
+            if (!html) return odpovezHtml(res, 404, stranka("Nenalezeno", "<p>Tahle písnička v seznamu není.</p>"));
+            return odpovezHtml(res, chyba.kod, html);
+        }
+        // zpet na seznam, u pisnicky je hned videt znacka odkazu
+        return presmeruj(res, zpet);
     }
 
     if (pathname === "/admin" && req.method === "GET") {
@@ -371,10 +489,24 @@ async function prectiTelo(req) {
     return text;
 }
 
-async function zpracujApi(req, res) {
+async function zpracujApi(req, res, pathname) {
     const uzivatel = await overUzivatele(req);
     if (!uzivatel) {
         return odpovez(res, 401, { chyba: "chybí nebo neplatný token" });
+    }
+
+    if (pathname === "/pisnicky/odkaz") {
+        if (req.method !== "POST") return odpovez(res, 404, { chyba: "neznámá adresa" });
+        let telo;
+        try {
+            telo = JSON.parse(await prectiTelo(req));
+        } catch {
+            return odpovez(res, 400, { chyba: "tělo musí být JSON { soubor, odkaz }" });
+        }
+        const chyba = await nastavOdkaz(telo?.soubor, telo?.odkaz ?? null, uzivatel);
+        if (chyba) return odpovez(res, chyba.kod, { chyba: chyba.chyba });
+        const p = najdiPisnicku(await nactiSeznam(), telo.soubor);
+        return odpovez(res, 200, { soubor: p.soubor, odkaz: p.odkaz });
     }
 
     if (req.method === "GET") {
@@ -443,7 +575,7 @@ const server = createServer((req, res) => {
 
 function zpracuj(req, res) {
     const { pathname } = new URL(req.url, "http://localhost");
-    if (pathname === "/pisnicky") return zpracujApi(req, res);
+    if (pathname === "/pisnicky" || pathname === "/pisnicky/odkaz") return zpracujApi(req, res, pathname);
     return zpracujWeb(req, res, pathname);
 }
 
