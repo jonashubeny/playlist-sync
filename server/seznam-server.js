@@ -380,14 +380,17 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px soli
 .predni { background: var(--cara); }
 .predni img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .bez-obalu { display: grid; place-items: center; height: 100%; color: var(--sedy); font-size: .85rem; padding: 1rem; text-align: center; }
-.zadni { transform: rotateY(180deg); background: var(--zadni); color: #f1f1ec; padding: .9rem;
+.zadni { transform: rotateY(180deg); background: var(--zadni); color: #fff; padding: .9rem;
     display: flex; flex-direction: column; justify-content: flex-end; font-size: .8rem; gap: .15rem; }
+/* zezadu stejny obal, rozmazany a ztmaveny, aby byl text citelny;
+   scale schova svetly okraj, ktery blur dela na krajich */
+.zadni .rozmazany { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover;
+    filter: blur(14px) brightness(.5) saturate(1.2); transform: scale(1.25); }
+.zadni strong, .zadni span { position: relative; text-shadow: 0 1px 2px rgb(0 0 0 / .4); }
 .zadni strong { font-size: .95rem; line-height: 1.25; margin-bottom: .35rem; }
-.zadni span { opacity: .8; }
+.zadni span { opacity: .85; }
 .popisek { margin-top: .5rem; font-size: .9rem; line-height: 1.3; }
 .popisek b { display: block; font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dlazdice.upozorneni .predni { background: var(--pozor-pozadi); }
-.dlazdice.upozorneni .bez-obalu { color: var(--pozor); font-weight: 550; }
 
 /* stranka alba */
 .zpet { display: inline-block; margin-bottom: 1rem; color: var(--sedy); text-decoration: none; }
@@ -500,27 +503,25 @@ ${chyba ? `<p class="chyba">${h(chyba)}</p>` : `<p class="sedy">Sdílený seznam
 </main>`);
 }
 
+// dlazdice alba (neotagovane maji jen odkaz v menu, dlazdici ne)
 function dlazdice(s) {
-    const bezAlba = s.id === BEZ_ALBA;
-    const nazev = bezAlba ? "Bez alba" : s.nazev;
     const predni = s.obal
         ? `<img src="${h(s.obal)}" alt="" loading="lazy">`
-        : `<div class="bez-obalu">${bezAlba ? "Neotagované" : "Bez obalu"}</div>`;
+        : `<div class="bez-obalu">Bez obalu</div>`;
+    const zadniObal = s.obal ? `<img class="rozmazany" src="${h(s.obal)}" alt="" loading="lazy">` : "";
     const pridali = [...new Set(s.pisnicky.map((p) => p.pridal).filter(Boolean))];
     const posledni = s.pisnicky.map((p) => p.pridano).filter(Boolean).sort().at(-1);
-    const bezOdkazu = s.pisnicky.filter((p) => !p.odkaz).length;
     const udaje = [
         pocetPisnicek(s.pisnicky.length),
         pridali.length ? `přidal ${pridali.join(", ")}` : "",
         posledni ? `naposledy ${datum(posledni)}` : "",
-        bezAlba && bezOdkazu ? `${bezOdkazu} bez odkazu` : "",
     ].filter(Boolean).map((u) => `<span>${h(u)}</span>`).join("");
-    return `<a class="dlazdice${bezAlba ? " upozorneni" : ""}" href="/album?id=${encodeURIComponent(s.id)}">
+    return `<a class="dlazdice" href="/album?id=${encodeURIComponent(s.id)}">
 <div class="karta">
 <div class="strana predni">${predni}</div>
-<div class="strana zadni"><strong>${h(nazev)}</strong>${udaje}</div>
+<div class="strana zadni">${zadniObal}<strong>${h(s.nazev)}</strong>${udaje}</div>
 </div>
-<div class="popisek"><b>${h(nazev)}</b><span class="sedy">${h(s.interpret)}</span></div>
+<div class="popisek"><b>${h(s.nazev)}</b><span class="sedy">${h(s.interpret)}</span></div>
 </a>`;
 }
 
@@ -568,7 +569,7 @@ ${udaj("Odkaz", odkaz)}
 async function strankaAlb(q) {
     const { seznam, alba, bezAlba } = await nactiAlba();
     if (q) return strankaHledani(q, alba, bezAlba);
-    const dlazdice_ = [...(bezAlba.pisnicky.length ? [bezAlba] : []), ...alba].map(dlazdice).join("\n");
+    const dlazdice_ = alba.map(dlazdice).join("\n");
     const telo = seznam.length
         ? `<h1>Alba <span class="sedy">${alba.length}</span></h1>
 <p class="sedy">${pocetPisnicek(seznam.length)} celkem</p>

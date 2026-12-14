@@ -129,12 +129,13 @@ Na adrese serveru (`http://100.x.y.z:3456`, taky jen přes Tailscale) je
 po přihlášení heslem:
 
 - **Alba**: všechna alba jako dlaždice s obaly. Po najetí myší se dlaždice
-  otočí a ukáže počet písniček, kdo je přidal a kdy naposledy. Kliknutím se
+  otočí a na rozmazaném obalu ukáže počet písniček, kdo je přidal a kdy
+  naposledy. Kliknutím se
   otevře album se seznamem písniček. Písnička se kliknutím rozbalí: údaje,
   pole na odkaz (prázdné = smazat) a „Smazat ze seznamu…“ (s potvrzením).
   U písničky se zeleně ukazuje `odkaz`, oranžově `bez odkazu` u písniček
   bez alba, které odkaz nemají.
-- **Neotagované** (v menu s počtem, první dlaždice): písničky bez alba.
+- **Neotagované** (v menu s počtem): písničky bez alba.
   Deezer je nezná, takže se na zařízeních neotagují a na YouTube se hledají
   jen podle názvu. Ty bez odkazu jsou nahoře.
 - **Hledání** v hlavičce: podle názvu písničky, alba i interpreta, na
