@@ -59,8 +59,8 @@ není: smazaný soubor se s `--server` stáhne znovu.
 
 ## Odkaz, odkud se písnička stahuje
 
-Ručně přidané písničky (třeba z YouTube, nejsou na Spotify) se na ostatních
-zařízeních hledají jen podle názvu souboru, takže se může stáhnout jiné video.
+Ručně přidané písničky (třeba z YouTube, nejsou na Spotify) a písničky, které
+Deezer nezná, se na ostatních zařízeních hledají jen podle názvu souboru, takže se může stáhnout jiné video.
 Proto jde písničce na serveru nastavit odkaz a ostatní zařízení s `--server`
 pak stáhnou přesně ten:
 
@@ -127,9 +127,10 @@ Na adrese serveru (`http://100.x.y.z:3456`, taky jen přes Tailscale) je
 po přihlášení heslem:
 
 - **Písničky**: celý seznam seřazený po albech, s obaly. U písničky se
-  zeleně ukazuje `odkaz` (vede na něj), oranžově `bez odkazu` u ručně
-  přidaných, které odkaz nemají. Odkaz „Ručně přidané bez odkazu: N“ nahoře
-  ukáže jen ty. Kliknutím na název se otevře detail, kde jde odkaz nastavit
+  zeleně ukazuje `odkaz` (vede na něj), oranžově `bez odkazu` u písniček
+  bez alba (Deezer je nezná, takže se neotagují a na YouTube se hledají jen
+  podle názvu), které odkaz nemají. Odkaz „Bez alba a bez odkazu: N“ nahoře
+  ukáže jen ty. Nastavit odkaz jde u každé písničky. Kliknutím na název se otevře detail, kde jde odkaz nastavit
   nebo smazat (prázdné pole).
 - **Uživatelé**: vytvoření tokenu (zobrazí se jednou) a smazání uživatele.
   Smazání zneplatní všechny jeho tokeny, jeho písničky v seznamu zůstanou.

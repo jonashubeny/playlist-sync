@@ -138,7 +138,7 @@ serveru, ale lokálně chybí. Mazání zatím ne. Server má i jednoduchý web
 - `POST /pisnicky/odkaz` `{ soubor, odkaz }` nastaví / smaže (`null`, `""`)
   odkaz, odkud se písnička stahuje (jen http/https). `stahniZeServeru` ho
   předá `stahniMp3` místo hledání na YouTube. Na webu značka `odkaz` /
-  `bez odkazu` (ručně přidané), `/?bez-odkazu`, editace na `/pisnicka`.
+  `bez odkazu` (bez alba v `alba.json`), `/?bez-odkazu`, editace na `/pisnicka`.
 - `POST /pisnicky` přijme **pole** písniček, ty už uložené (stejné `id` nebo
   `soubor` bez ohledu na velikost písmen) tiše přeskočí a vrátí
   `{ pridano, celkem }`. Duplicita není chyba.

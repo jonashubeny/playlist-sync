@@ -17,7 +17,7 @@
 //
 // Web (přihlášení heslem):
 //   /       písničky po albech s obaly (alba dohledaná na Deezeru, alba.json),
-//           /?bez-odkazu jen ručně přidané bez odkazu
+//           /?bez-odkazu jen písničky bez alba a bez odkazu
 //   /pisnicka?soubor=...  detail písničky, nastavení odkazu
 //   /admin  tokeny uživatelů: vytvořit, smazat
 
@@ -273,13 +273,14 @@ ${chyba ? `<p>${h(chyba)}</p>` : ""}
 </form>`, false);
 }
 
-// rucne pridana pisnicka bez odkazu se na dalsich zarizenich hleda na YouTube
-// jen podle nazvu souboru, muze se stahnout neco jineho
-const chybiOdkaz = (p) => !p.odkaz && p.odkud !== "spotify";
+// pisnicku, kterou Deezer nezna (nema album, neotaguje se), klient na YouTube
+// hleda jen podle nazvu souboru a muze stahnout neco jineho; ta chce odkaz.
+// Jeste nedohledane album se bere jako chybejici.
+const chybiOdkaz = (p, alba) => !p.odkaz && !alba[klicSouboru(p.soubor)]?.albumId;
 
-function znackaOdkazu(p) {
+function znackaOdkazu(p, alba) {
     if (p.odkaz) return `<a class="znacka ma-odkaz" href="${h(p.odkaz)}" rel="noreferrer" title="${h(p.odkaz)}">odkaz</a>`;
-    if (chybiOdkaz(p)) return `<span class="znacka bez-odkazu" title="Stáhne se podle názvu z YouTube hledání">bez odkazu</span>`;
+    if (chybiOdkaz(p, alba)) return `<span class="znacka bez-odkazu" title="Stáhne se podle názvu z YouTube hledání">bez odkazu</span>`;
     return "";
 }
 
@@ -294,8 +295,8 @@ function platnyZpet(zpet) {
 async function strankaPisnicek(jenBezOdkazu) {
     const seznam = await nactiSeznam();
     const alba = await nactiJson(ALBA_JSON, {});
-    const bezOdkazu = seznam.filter(chybiOdkaz).length;
-    const zobrazene = jenBezOdkazu ? seznam.filter(chybiOdkaz) : seznam;
+    const bezOdkazu = seznam.filter((p) => chybiOdkaz(p, alba)).length;
+    const zobrazene = jenBezOdkazu ? seznam.filter((p) => chybiOdkaz(p, alba)) : seznam;
     const zpet = jenBezOdkazu ? "/?bez-odkazu" : "/";
 
     const skupiny = new Map();  // albumId -> { album, obal, pisnicky }
@@ -316,23 +317,24 @@ async function strankaPisnicek(jenBezOdkazu) {
         s.pisnicky.sort((a, b) => razeni(nazevPisnicky(a), nazevPisnicky(b)));
         const obal = s.obal ? `<img src="${h(s.obal)}" alt="" loading="lazy">` : `<div class="obal"></div>`;
         const pisnicky = s.pisnicky.map((p) =>
-            `<li><a href="${h(adresaPisnicky(p, zpet))}">${h(nazevPisnicky(p))}</a> <span class="sedy">${h(p.interpret)}</span> ${znackaOdkazu(p)}</li>`).join("\n");
+            `<li><a href="${h(adresaPisnicky(p, zpet))}">${h(nazevPisnicky(p))}</a> <span class="sedy">${h(p.interpret)}</span> ${znackaOdkazu(p, alba)}</li>`).join("\n");
         return `<div class="album">${obal}<div><h2>${h(s.album ?? "Neznámé album")}</h2><ul>${pisnicky}</ul></div></div>`;
     }).join("\n");
 
     const filtr = jenBezOdkazu
-        ? `<p>Ručně přidané bez odkazu: ${bezOdkazu}. <a href="/">Zobrazit všechny</a></p>`
-        : `<p><a href="/?bez-odkazu">Ručně přidané bez odkazu: ${bezOdkazu}</a></p>`;
+        ? `<p>Bez alba a bez odkazu: ${bezOdkazu}. <a href="/">Zobrazit všechny</a></p>`
+        : `<p><a href="/?bez-odkazu">Bez alba a bez odkazu: ${bezOdkazu}</a></p>`;
     return stranka("Písničky", `<h1>Písničky <span class="sedy">(${seznam.length})</span></h1>\n${filtr}\n${html}`);
 }
 
 async function strankaPisnicky(soubor, zpet, chyba = "") {
     const p = najdiPisnicku(await nactiSeznam(), soubor);
     if (!p) return null;
+    const alba = await nactiJson(ALBA_JSON, {});
     const radek = (nazev, hodnota) => hodnota ? `<tr><th>${nazev}</th><td>${h(hodnota)}</td></tr>` : "";
     const odkaz = p.odkaz
         ? `<p>Odkaz: <a href="${h(p.odkaz)}" rel="noreferrer">${h(p.odkaz)}</a></p>`
-        : `<p>${chybiOdkaz(p) ? `<span class="znacka bez-odkazu">bez odkazu</span> ` : ""}Odkaz není nastavený,
+        : `<p>${chybiOdkaz(p, alba) ? `<span class="znacka bez-odkazu">bez odkazu</span> ` : ""}Odkaz není nastavený,
 ostatní zařízení písničku hledají na YouTube podle názvu.</p>`;
     return stranka(p.soubor, `
 <p><a href="${h(zpet)}">← zpět</a></p>

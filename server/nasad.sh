@@ -22,7 +22,9 @@ PORT="$(sed -n 's/^PORT=//p' .env | tail -n 1)"
 ADRESA="http://$IP:${PORT:-3456}"
 
 mkdir -p data
-docker compose up -d
+# --force-recreate: seznam-server.js je pripojeny jako soubor a git pull ho
+# nahradi novym, bezici kontejner by dal videl stary
+docker compose up -d --force-recreate
 
 # bezi, kdyz bez tokenu odpovi 401
 if command -v curl >/dev/null; then
