@@ -38,6 +38,7 @@ if command -v curl >/dev/null; then
         exit 1
     fi
     echo "Server běží na $ADRESA"
+    grep -q '^HESLO=.' .env || echo "Web je vypnutý, zapneš ho řádkem HESLO=... v $(pwd)/.env a novým ./nasad.sh"
 fi
 
 for jmeno in "$@"; do

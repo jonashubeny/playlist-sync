@@ -126,7 +126,8 @@ krok 3 v issue), to dělá uživatel ručně.
 Na jonas-serveru běží jedna oficiální verze seznamu písniček. Každé zařízení
 při běžném spuštění nahraje na server všechny svoje lokální písničky, které
 tam ještě nejsou. Na požádání (`--server`) stáhne písničky, které jsou na
-serveru, ale lokálně chybí. Webové rozhraní není, jen API. Mazání zatím ne.
+serveru, ale lokálně chybí. Mazání zatím ne. Server má i jednoduchý web
+(viz níž).
 
 ### Server (`server/seznam-server.js`)
 
@@ -144,6 +145,12 @@ serveru, ale lokálně chybí. Webové rozhraní není, jen API. Mazání zatím
   a uloží jeho hash. `SEZNAM_TOKEN` odpadá.
 - Server sám doplní `pridano` (ISO čas) a `pridal` (jméno podle tokenu),
   hodnotám od klienta v těchto polích nevěří.
+- Web (stejný soubor, HTML skládané na serveru, bez JS v prohlížeči): heslo
+  `HESLO` z `server/.env` (bez něj je web vypnutý), relace v paměti
+  (cookie `relace`, `SameSite=Strict`). `/` = písničky po albech s obaly,
+  `/admin` = vytvoření tokenu a smazání uživatele. Alba dohledává
+  `doplnAlba` na pozadí na Deezeru do `alba.json` (klíč = `klicSouboru`),
+  API `/pisnicky` se to netýká.
 - Dostupný jen přes Tailscale: v `docker-compose.yml` publikovat port jen na
   Tailscale IP serveru (`"100.x.y.z:3456:3456"`). HTTPS netřeba, Tailscale
   provoz šifruje.
@@ -210,8 +217,7 @@ Pravidla:
 
 ### Mimo rozsah
 
-Mazání písniček (lokálně i na serveru, později s potvrzením), sync na flashku,
-webové rozhraní.
+Mazání písniček (lokálně i na serveru, později s potvrzením), sync na flashku.
 
 ### Hotovo, když
 

@@ -9,6 +9,8 @@ services:
     command: node seznam-server.js
     environment:
       DATA_SLOZKA: /data
+      # heslo do webu z .env, bez nej je web vypnuty
+      HESLO: ${HESLO:-}
     # z = SELinux stitek (Fedora apod.), jinde se ignoruje
     volumes:
       - ./seznam-server.js:/app/seznam-server.js:ro,z

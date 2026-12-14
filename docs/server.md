@@ -87,17 +87,38 @@ Spouštěj ho znovu po každém `git pull`, data zůstanou. Jiný port než 3456
 
 ### Uživatelé
 
-Další uživatel kdykoli později (bez restartu):
+Další uživatel kdykoli později (bez restartu), přes web (viz níž) nebo:
 
 ```bash
 ./server/nasad.sh petr
 # nebo ve složce server/:  docker compose exec seznam node seznam-server.js --novy-token petr
 ```
 
-Data jsou v `server/data/` na serveru: `seznam.json` (seznam písniček)
-a `tokeny.json` (SHA-256 hashe tokenů → jméno, samotné tokeny se
-neukládají). Soubory vytváří kontejner jako root, takže uživatele odebereš
-smazáním jeho řádku přes `sudo nano server/data/tokeny.json`.
+Data jsou v `server/data/` na serveru: `seznam.json` (seznam písniček),
+`tokeny.json` (SHA-256 hashe tokenů → jméno, samotné tokeny se
+neukládají) a `alba.json` (alba a obaly pro web). Uživatele odebereš na webu,
+nebo smazáním jeho řádku přes `sudo nano server/data/tokeny.json` (soubory
+vytváří kontejner jako root).
+
+## Webové rozhraní
+
+Na adrese serveru (`http://100.x.y.z:3456`, taky jen přes Tailscale) je
+po přihlášení heslem:
+
+- **Písničky**: celý seznam seřazený po albech, s obaly.
+- **Uživatelé**: vytvoření tokenu (zobrazí se jednou) a smazání uživatele.
+  Smazání zneplatní všechny jeho tokeny, jeho písničky v seznamu zůstanou.
+
+Web je vypnutý, dokud nenastavíš heslo. Do `server/.env` přidej řádek
+`HESLO=...` a spusť znovu `./server/nasad.sh`. Přihlášení vydrží 30 dní,
+restart serveru všechny odhlásí.
+
+Alba a obaly server dohledává na pozadí na Deezeru (první výsledek pro
+`Interpret Název`), takže nově přidané písničky chvíli patří pod
+„Neznámé album“. Bere první shodu, takže písnička občas skončí na
+kompilaci nebo soundtracku místo původního alba. Co Deezer nenajde, zůstane
+pod „Neznámé album“ natrvalo. Hledání znovu spustíš smazáním
+`server/data/alba.json`. Obaly načítá prohlížeč přímo z Deezeru.
 
 ## API
 
@@ -124,7 +145,7 @@ Všechny požadavky potřebují `Authorization: Bearer <token>`, jinak `401`.
 ## Lokální zkoušení
 
 ```bash
-./server/spust-lokalne.sh            # server na localhost:3456, token "test-token"
+./server/spust-lokalne.sh            # server na localhost:3456, token "test-token", heslo do webu "test"
 ./server/spust-lokalne.sh --reset    # totéž s prázdným seznamem
 ```
 

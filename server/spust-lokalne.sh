@@ -2,13 +2,15 @@
 # Pusti seznam-server.js lokalne na zkouseni, s pevnym testovacim tokenem.
 #   ./server/spust-lokalne.sh            # data v server/data, zustanou mezi spustenimi
 #   ./server/spust-lokalne.sh --reset    # smaze seznam.json a zacne s prazdnym seznamem
-# Zastaveni: Ctrl+C. Port jde zmenit pres PORT=4000 ./server/spust-lokalne.sh
+# Zastaveni: Ctrl+C. Port jde zmenit pres PORT=4000 ./server/spust-lokalne.sh,
+# heslo do webu (vychozi "test") pres HESLO=...
 set -euo pipefail
 
 SLOZKA="$(cd "$(dirname "$0")" && pwd)"
 DATA="$SLOZKA/data"
 PORT="${PORT:-3456}"
 TOKEN="test-token"
+HESLO="${HESLO:-test}"
 JMENO="test"
 
 if [[ "${1:-}" == "--reset" ]]; then
@@ -37,6 +39,7 @@ writeFileSync(soubor, JSON.stringify(tokeny, null, 2));
 ADRESA="http://localhost:$PORT"
 cat <<KONEC
 Testovací token: $TOKEN   (uživatel "$JMENO")
+Web: http://localhost:$PORT   (heslo "$HESLO")
 
 Vyzkoušej v druhém terminálu:
     curl -i $ADRESA/pisnicky
@@ -49,4 +52,4 @@ Klient proti tomuhle serveru (v kořeni projektu):
 KONEC
 
 cd "$SLOZKA"
-DATA_SLOZKA="$DATA" PORT="$PORT" exec node seznam-server.js
+DATA_SLOZKA="$DATA" PORT="$PORT" HESLO="$HESLO" exec node seznam-server.js
